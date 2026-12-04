@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'camera_source.dart';
+import '../runtime/runtime_paths.dart';
 
 /// Enumerates Windows DirectShow (dshow) video devices via FFmpeg.
 ///
@@ -19,8 +20,9 @@ class FfmpegCameraDiscovery implements CameraDiscovery {
 
   @override
   Future<List<CameraDevice>> list() async {
+    final executable = resolveFfmpegExecutable(ffmpegPath);
     final result = await Process.run(
-      ffmpegPath,
+      executable,
       ['-hide_banner', '-list_devices', 'true', '-f', 'dshow', '-i', 'dummy'],
       // No shell features (pipes, &&, wildcards) are needed for this call,
       // so runInShell is deliberately OFF: on Windows, a GUI process
@@ -33,7 +35,8 @@ class FfmpegCameraDiscovery implements CameraDiscovery {
     // failure, so we don't check result.exitCode here.
     final raw = result.stderr as String;
     // ignore: avoid_print
-    print('[ffmpeg-discovery:camera] exitCode=${result.exitCode} stderr follows:\n$raw');
+    print(
+        '[ffmpeg-discovery:camera] exitCode=${result.exitCode} stderr follows:\n$raw');
     return _parseVideoDevices(raw);
   }
 
@@ -65,9 +68,11 @@ class FfmpegCameraDiscovery implements CameraDiscovery {
       if (match == null) continue;
 
       final name = match.group(1)!;
-      final typeSuffix = match.group(2); // e.g. "video", "audio", "audio, video", or null
+      final typeSuffix =
+          match.group(2); // e.g. "video", "audio", "audio, video", or null
 
-      final isVideo = typeSuffix != null ? typeSuffix.contains('video') : inVideoSection;
+      final isVideo =
+          typeSuffix != null ? typeSuffix.contains('video') : inVideoSection;
       if (isVideo) {
         devices.add(CameraDevice(id: name, label: name));
       }

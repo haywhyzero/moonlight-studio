@@ -22,6 +22,7 @@ class MockAvatarEngine implements AvatarEngine {
         supportsMotionTransfer: false,
         supportsAudioDrivenLipSync: false,
         supportsRealtime: true,
+        motionInput: MotionInput.none,
         recommendedWidth: 1280,
         recommendedHeight: 720,
         recommendedFps: 30,

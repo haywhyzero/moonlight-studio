@@ -34,6 +34,11 @@ class ObsVirtualCameraProvider implements VirtualCameraProvider {
   @override
   String get id => 'obs_virtual_camera';
 
+  /// OBS may be disconnected, but OBS's Window Capture path still works, so
+  /// this never blocks the pipeline.
+  @override
+  String? get unavailableReason => null;
+
   final String obsHost;
   final int obsPort;
   final String? obsPassword;

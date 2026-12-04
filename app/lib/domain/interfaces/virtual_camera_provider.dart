@@ -8,6 +8,12 @@ import '../models/video_frame.dart';
 abstract class VirtualCameraProvider {
   String get id;
 
+  /// Non-null when the provider is running but cannot publish frames right
+  /// now (for example the virtual camera device is not installed). The
+  /// session surfaces this as a degraded health banner instead of aborting
+  /// the run, because preview and the other outputs still work.
+  String? get unavailableReason => null;
+
   Future<void> initialize();
   Future<void> start();
   Future<void> pushFrame(VideoFrame frame);

@@ -1,7 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'app/app.dart';
 
-void main() {
-  runApp(const ProviderScope(child: MoonlightStudioApp()));
+import 'app/app.dart';
+import 'app/settings/app_data_migration.dart';
+import 'app/settings/settings_providers.dart';
+import 'app/settings/settings_store.dart';
+import 'core/logging/session_log.dart';
+import 'features/licensing/license_providers.dart';
+import 'features/licensing/license_store.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  SessionLog.start();
+
+  // Load settings and the activation record before the first frame so the
+  // providers start from the persisted values instead of briefly rendering
+  // defaults.
+  await migrateLegacyAppData();
+  final store = await SettingsStore.open();
+  final licenseStore = await LicenseStore.open();
+
+  runApp(
+    ProviderScope(
+      overrides: [
+        settingsStoreProvider.overrideWithValue(store),
+        licenseStoreProvider.overrideWithValue(licenseStore),
+      ],
+      child: const MoonlightStudioApp(),
+    ),
+  );
 }

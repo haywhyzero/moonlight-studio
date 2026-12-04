@@ -11,6 +11,13 @@ abstract class MotionTracker {
   String get name;
 
   Future<void> initialize(EngineConfig config);
+
+  /// Performs one throwaway inference during pipeline start so model/session
+  /// warm-up and provider fallback (for example DirectML -> CPU) are paid
+  /// before the first live frame. Implementations that have no model cost
+  /// may do nothing.
+  Future<void> warmUp();
+
   Future<MotionData> process(VideoFrame frame);
   Future<void> dispose();
 }

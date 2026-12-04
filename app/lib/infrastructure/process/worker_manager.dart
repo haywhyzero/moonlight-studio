@@ -1,11 +1,38 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
+import '../../core/logging/session_log.dart';
 import '../../domain/models/engine_config.dart';
+import '../runtime/runtime_paths.dart';
+import '../runtime/system_python.dart';
+
+class WorkerStateParser {
+  static WorkerState? fromStdout(String line, WorkerState current) {
+    if (current == WorkerState.degraded ||
+        current == WorkerState.error ||
+        current == WorkerState.stopped) {
+      return null;
+    }
+    final statusLine = line.trim();
+    if (statusLine.startsWith('LOADING_MODEL')) return WorkerState.loadingModel;
+    if (statusLine.startsWith('DEGRADED')) return WorkerState.degraded;
+    if (statusLine == 'READY') return WorkerState.ready;
+    if (statusLine == 'PROCESSING') return WorkerState.processing;
+    return null;
+  }
+
+  static WorkerState? fromStderr(String line) {
+    if (line.toLowerCase().contains('traceback') || line.startsWith('FATAL ')) {
+      return WorkerState.error;
+    }
+    return null;
+  }
+}
 
 /// Starts, monitors, and cleanly tears down a Python worker subprocess.
-/// One WorkerManager per worker (liveportrait / musetalk / wav2lip /
-/// voice_clone / ...) — see python/workers/*.
+/// One WorkerManager per worker (liveportrait / musetalk / wav2lip / ...) —
+/// see python/workers/*.
 class WorkerManager {
   final String workerName;
   final String pythonExecutable;
@@ -15,6 +42,12 @@ class WorkerManager {
   /// _resolveScript for why this isn't just used as-is.
   final String scriptPath;
   final int port;
+  final List<String> processArguments;
+
+  /// Extra environment variables for the worker process. Merged with the
+  /// parent environment (Flutter passes the parent env by default), so this
+  /// only needs the keys that differ — see [onnxWorkerEnvironment].
+  final Map<String, String> environment;
 
   Process? _process;
   final _stateController = StreamController<WorkerState>.broadcast();
@@ -27,7 +60,90 @@ class WorkerManager {
     required this.scriptPath,
     required this.port,
     this.pythonExecutable = 'python',
-  });
+    this.processArguments = const [],
+    this.environment = const {},
+
+    /// Directory to search upward from when resolving a bare command such as
+    /// `python` to a repository `.venv`. MeanVC2 passes its checkout directory
+    /// so it launches from its own isolated environment rather than the app's
+    /// `.venv` (which lacks `torch`). Other workers omit it and use CWD.
+    Directory? searchDirectory,
+  }) : _searchDirectory = searchDirectory;
+
+  final Directory? _searchDirectory;
+  Directory? get searchDirectory => _searchDirectory;
+
+  /// Resolves the interpreter used to launch a worker.
+  ///
+  /// An explicitly configured path always wins. This matters for engines that
+  /// live in their own environment (MeanVC2, Seed-VC, Beatrice): the app's
+  /// repository `.venv` must never replace a path the user configured, because
+  /// that environment may not contain the model's dependencies.
+  ///
+  /// A bare command (`python`, `py`, ...) keeps the historical behaviour of
+  /// preferring a repository `.venv` when one can be found, so development
+  /// launches stay reproducible.
+  static String resolvePythonExecutable(
+    String configured, {
+    Directory? startDirectory,
+    bool? windows,
+  }) {
+    final trimmed = configured.trim();
+    final isWindows = windows ?? Platform.isWindows;
+    final looksLikePath = trimmed.contains('/') ||
+        trimmed.contains('\\') ||
+        (isWindows && trimmed.toLowerCase().endsWith('.exe')) ||
+        (trimmed.isNotEmpty && File(trimmed).isAbsolute);
+    if (looksLikePath) return trimmed;
+
+    final discovered = _findRepositoryVenv(
+      startDirectory ?? Directory.current.absolute,
+      isWindows: isWindows,
+    );
+    if (discovered != null) return discovered;
+
+    // Installed builds have no repository `.venv`. Prefer a runtime the model
+    // manager downloaded, then one shipped beside the app, and only then fall
+    // back to whatever `python` is on PATH.
+    final managed = findManagedPythonExecutable(windows: isWindows);
+    if (managed != null) return managed;
+
+    final bundled = findBundledPythonExecutable(windows: isWindows);
+    if (bundled != null) return bundled;
+
+    // A system Python is the normal path for an installed build when the user
+    // did not download the portable runtime. Return its absolute path so a
+    // bare `python` that is not on PATH still works.
+    final system = findSystemPythonExecutableSync(windows: isWindows);
+    if (system != null) return system;
+
+    if (trimmed.isNotEmpty) return trimmed;
+    return isWindows ? 'python' : 'python3';
+  }
+
+  static String? _findRepositoryVenv(
+    Directory start, {
+    required bool isWindows,
+  }) {
+    var dir = start.absolute;
+    while (dir != dir.parent) {
+      final candidate = isWindows
+          ? File('${dir.path}${Platform.pathSeparator}.venv'
+              '${Platform.pathSeparator}Scripts'
+              '${Platform.pathSeparator}python.exe')
+          : File('${dir.path}${Platform.pathSeparator}.venv'
+              '${Platform.pathSeparator}bin'
+              '${Platform.pathSeparator}python');
+      if (candidate.existsSync()) return candidate.path;
+      dir = dir.parent;
+    }
+    return null;
+  }
+
+  String _resolvePythonExecutable() => WorkerManager.resolvePythonExecutable(
+        pythonExecutable,
+        startDirectory: _searchDirectory,
+      );
 
   Stream<WorkerState> get stateChanges => _stateController.stream;
   WorkerState get state => _state;
@@ -38,18 +154,61 @@ class WorkerManager {
   /// Last ~15 lines of the worker's stdout/stderr, for error messages.
   String get recentLog => _recentLog.join('\n');
 
+  /// Waits until the worker reports READY. A degraded worker is not valid
+  /// for an engine configured to produce output.
+  Future<void> waitUntilReady({
+    Duration timeout = const Duration(minutes: 5),
+  }) {
+    if (_process == null) {
+      throw StateError('$workerName worker has not been started.');
+    }
+
+    final completer = Completer<void>();
+    void inspect(WorkerState state) {
+      if (completer.isCompleted) return;
+      if (state == WorkerState.ready) {
+        completer.complete();
+      } else if (state == WorkerState.degraded ||
+          state == WorkerState.error ||
+          state == WorkerState.stopped) {
+        completer.completeError(StateError(
+          '$workerName worker is not ready (state: ${state.name}).'
+          '${recentLog.isEmpty ? '' : '\n$recentLog'}',
+        ));
+      }
+    }
+
+    final subscription = stateChanges.listen(inspect);
+    inspect(_state);
+    return completer.future
+        .timeout(
+          timeout,
+          onTimeout: () => throw TimeoutException(
+            '$workerName worker did not report READY within '
+            '${timeout.inSeconds}s.'
+            '${recentLog.isEmpty ? '' : '\n$recentLog'}',
+          ),
+        )
+        .whenComplete(subscription.cancel);
+  }
+
   void _setState(WorkerState s) {
     _state = s;
+    SessionLog.write(workerName, 'state -> ${s.name}');
     _stateController.add(s);
   }
 
+  static final RegExp _ansiEscape = RegExp(r'\x1B\[[0-9;]*[A-Za-z]');
+
   void _log(String line) {
-    final trimmed = line.trim();
+    // ONNX Runtime writes colour codes to stderr; keep the log readable.
+    final trimmed = line.replaceAll(_ansiEscape, '').trim();
     if (trimmed.isEmpty) return;
     _recentLog.addLast(trimmed);
     while (_recentLog.length > 15) {
       _recentLog.removeFirst();
     }
+    SessionLog.write(workerName, trimmed);
     // ignore: avoid_print
     print('[$workerName] $trimmed');
   }
@@ -58,10 +217,20 @@ class WorkerManager {
   /// but python/ lives next to app/, not inside it — so a plain relative
   /// path like "python/workers/x/main.py" points at nothing. Walk up from
   /// the working directory until the script is found.
+  ///
+  /// Installed builds also check the executable's own folder first, so a
+  /// launch that did not inherit `{app}` as its working directory still finds
+  /// the staged `python/` tree.
   String _resolveScript() {
+    final separator = Platform.pathSeparator;
+    final nextToExe = File(
+      '${applicationDirectory().path}$separator$scriptPath',
+    );
+    if (nextToExe.existsSync()) return nextToExe.path;
+
     var dir = Directory.current.absolute;
     for (var i = 0; i < 8; i++) {
-      final candidate = File('${dir.path}${Platform.pathSeparator}$scriptPath');
+      final candidate = File('${dir.path}$separator$scriptPath');
       if (candidate.existsSync()) return candidate.path;
       final parent = dir.parent;
       if (parent.path == dir.path) break;
@@ -69,7 +238,9 @@ class WorkerManager {
     }
     throw StateError(
       'Could not find $scriptPath searching upward from ${Directory.current.path}. '
-      'Run the app from inside the moonlight-studio repository.',
+      'The python/ worker scripts are missing from this installation. '
+      'Reinstall Moonlight Studio, or run the app from inside the '
+      'moonlight-studio repository.',
     );
   }
 
@@ -79,21 +250,26 @@ class WorkerManager {
     _recentLog.clear();
     final script = _resolveScript();
 
-    _process = await Process.start(pythonExecutable, [script, '--port', '$port']);
+    _process = await Process.start(
+      _resolvePythonExecutable(),
+      [script, '--port', '$port', ...processArguments],
+      environment: environment.isEmpty ? null : environment,
+    );
 
-    _process!.stdout.transform(const SystemEncoding().decoder).listen((text) {
-      for (final line in text.split('\n')) {
-        _parseStdoutForState(line);
-        _log(line);
-      }
+    _process!.stdout
+        .transform(const SystemEncoding().decoder)
+        .transform(const LineSplitter())
+        .listen((line) {
+      _parseStdoutForState(line);
+      _log(line);
     });
-    _process!.stderr.transform(const SystemEncoding().decoder).listen((text) {
-      for (final line in text.split('\n')) {
-        _log(line);
-      }
-      if (text.toLowerCase().contains('traceback')) {
-        _setState(WorkerState.error);
-      }
+    _process!.stderr
+        .transform(const SystemEncoding().decoder)
+        .transform(const LineSplitter())
+        .listen((line) {
+      _log(line);
+      final nextState = WorkerStateParser.fromStderr(line);
+      if (nextState != null) _setState(nextState);
     });
 
     unawaited(_process!.exitCode.then((code) {
@@ -106,24 +282,22 @@ class WorkerManager {
   }
 
   void _parseStdoutForState(String line) {
-    if (line.contains('LOADING_MODEL')) _setState(WorkerState.loadingModel);
-    if (line.contains('DEGRADED')) {
-      _setState(WorkerState.degraded);
-    } else if (line.contains('READY') && _state != WorkerState.degraded) {
-      _setState(WorkerState.ready);
-    }
-    if (line.contains('PROCESSING')) _setState(WorkerState.processing);
+    final nextState = WorkerStateParser.fromStdout(line, _state);
+    if (nextState != null) _setState(nextState);
   }
 
   Future<void> stop() async {
     _setState(WorkerState.stopped);
-    _process?.kill();
+    final process = _process;
+    if (process == null) return;
+    process.kill();
     try {
-      await _process?.exitCode.timeout(const Duration(seconds: 3));
-    } catch (_) {
-      _process?.kill(ProcessSignal.sigkill);
+      await process.exitCode.timeout(const Duration(seconds: 3));
+    } on TimeoutException {
+      process.kill(ProcessSignal.sigkill);
+      await process.exitCode.timeout(const Duration(seconds: 3));
     }
-    _process = null;
+    if (identical(_process, process)) _process = null;
   }
 
   Future<void> restart() async {

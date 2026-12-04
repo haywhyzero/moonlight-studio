@@ -12,21 +12,22 @@ class MockMotionTracker implements MotionTracker {
   @override
   String get name => 'Mock Motion Tracker';
 
-  final _rand = Random(42);
-
   @override
   Future<void> initialize(EngineConfig config) async {}
+
+  @override
+  Future<void> warmUp() async {}
 
   @override
   Future<MotionData> process(VideoFrame frame) async {
     final t = frame.timestamp.millisecondsSinceEpoch / 1000.0;
     return MotionData(
-      face: FaceMotion(landmarks2d: const [], confidence: 1.0),
+      face: const FaceMotion(landmarks2d: [], confidence: 1.0),
       mouth: MouthMotion(
         openness: (sin(t * 2) + 1) / 2 * 0.4,
         width: 0.5,
       ),
-      eyes: EyeMotion(
+      eyes: const EyeMotion(
         leftOpenness: 1.0,
         rightOpenness: 1.0,
         gazeX: 0,

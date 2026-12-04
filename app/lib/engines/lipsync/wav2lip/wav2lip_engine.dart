@@ -8,7 +8,9 @@ import '../../../domain/models/engine_capabilities.dart';
 import '../../../domain/models/engine_config.dart';
 import '../../../domain/services/frame_codec.dart';
 import '../../../infrastructure/process/worker_manager.dart';
+import '../../../infrastructure/ipc/port_allocator.dart';
 import '../../../infrastructure/ipc/worker_ipc_client.dart';
+import '../../../infrastructure/runtime/runtime_paths.dart';
 
 /// Adapter over the Wav2Lip Python worker — a swappable alternative to
 /// MuseTalk, not the "final" lip-sync solution. Same IPC contract as
@@ -23,12 +25,12 @@ class Wav2LipEngine implements LipSyncEngine {
   @override
   String get id => 'wav2lip';
   @override
-  String get name => 'Wav2Lip';
+  String get name => 'Wav2Lip (inference not wired)';
 
   @override
   LipSyncCapabilities get capabilities => const LipSyncCapabilities(
-        supportsGpu: true,
-        supportsCpu: true,
+        supportsGpu: false,
+        supportsCpu: false,
         supportsRealtime: false,
         recommendedFps: 20,
         minimumMemoryMb: 4000,
@@ -36,14 +38,26 @@ class Wav2LipEngine implements LipSyncEngine {
 
   @override
   Future<void> initialize(EngineConfig config) async {
-    final port = config.getOr<int>('port', 8803);
+    final port = config.get<int>('port') ?? await allocateLoopbackPort();
+    final managedWeights = managedModelDirectory('wav2lip');
     _worker = WorkerManager(
       workerName: 'wav2lip',
       scriptPath: 'python/workers/wav2lip_worker/main.py',
       port: port,
-      pythonExecutable: config.getOr<String>('pythonExecutable', 'python'),
+      pythonExecutable: resolveEnginePython(
+        config.getOr<String>('pythonExecutable', 'python'),
+        'wav2lip',
+      ),
+      // The setup stages the worker code but not the checkpoint. The model
+      // manager installs the official file below the per-user engines folder.
+      environment: {
+        if (managedWeights != null)
+          'MOONLIGHT_WAV2LIP_CHECKPOINT':
+              '$managedWeights/checkpoints/wav2lip_gan.pth',
+      },
     );
     await _worker!.start();
+    await _worker!.waitUntilReady();
     _ipc = WorkerIpcClient(port: port);
     await _ipc!.connect(
       shouldAbort: () => _worker!.hasExited,
@@ -67,6 +81,9 @@ class Wav2LipEngine implements LipSyncEngine {
           timestamp: frame.timestamp,
         ));
         sub.cancel();
+      } else if (msg['type'] == 'error') {
+        completer.completeError(StateError(msg['message'] as String));
+        sub.cancel();
       }
     });
     _ipc!.send({
@@ -75,10 +92,7 @@ class Wav2LipEngine implements LipSyncEngine {
       'video_payload_b64': base64Encode(FrameCodec.toPngBytes(frame)),
       'audio_payload_b64': base64Encode(audio.samples.buffer.asUint8List()),
     });
-    return completer.future.timeout(
-      const Duration(seconds: 5),
-      onTimeout: () => frame,
-    );
+    return completer.future.timeout(const Duration(seconds: 30));
   }
 
   @override

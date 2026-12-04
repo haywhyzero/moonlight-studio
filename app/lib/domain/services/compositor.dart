@@ -22,7 +22,7 @@ import 'frame_codec.dart';
 /// (VideoPixelFormat.bgra8888/rgba8888, as produced directly by
 /// FfmpegCameraCapture or a passthrough engine like MockAvatarEngine) and
 /// already-encoded bytes (VideoPixelFormat.encodedPng, as produced by
-/// SimpleAvatarEngine/LivePortraitEngine/etc — img.decodeImage sniffs the
+/// LivePortraitEngine/etc — img.decodeImage sniffs the
 /// actual format from the file header, so a PNG-tagged frame from those
 /// engines still decodes fine here even though this class's own output is
 /// JPEG, not PNG — see the encode call below for why).
@@ -91,7 +91,7 @@ class Compositor {
     final fontSize = (image.width * 0.022).clamp(12, 28).toInt();
     final font = img.arial24;
     final textWidth = _label.length * (fontSize * 0.6).toInt();
-    final padding = 12;
+    const padding = 12;
 
     final x = image.width - textWidth - padding;
     final y = image.height - fontSize - padding;

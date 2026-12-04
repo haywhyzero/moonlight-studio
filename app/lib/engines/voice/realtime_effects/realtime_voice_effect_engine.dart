@@ -1,19 +1,43 @@
 import 'dart:math';
 import 'dart:typed_data';
 import '../../../domain/interfaces/voice_engine.dart';
+import '../../../domain/interfaces/voice_engine_probe.dart';
 import '../../../domain/models/audio_frame.dart';
 import '../../../domain/models/engine_capabilities.dart';
 import '../../../domain/models/engine_config.dart';
+import '../../../domain/models/voice_engine_status.dart';
 
-enum VoiceEffectType { none, pitchUp, pitchDown, robot, radio, echo }
+enum VoiceEffectType {
+  none,
+  pitchUp,
+  pitchDown,
+  robot,
+  radio,
+  echo,
+  rain,
+  crowd,
+  wind,
+}
 
 /// Pure-Dart, in-process DSP voice effects. No model files, no Python
 /// worker, runs on anything. This is deliberately NOT voice cloning —
 /// see docs/engines.md "Voice" section for why that distinction matters
 /// for how this engine is presented in the UI.
-class RealtimeVoiceEffectEngine implements VoiceEngine {
+///
+/// The `rain`/`crowd`/`wind` entries synthesise a quiet ambience bed under
+/// the voice. They are generated from noise, not sampled from recordings,
+/// so the engine stays dependency-free; the UI labels them as ambience
+/// rather than hiding them among the voice-changing effects.
+class RealtimeVoiceEffectEngine implements VoiceEngine, VoiceEngineProbe {
   VoiceEffectType effect = VoiceEffectType.none;
   final List<double> _echoBuffer = [];
+
+  // Ambience state. The noise generator is xorshift32 so output is
+  // repeatable and cheap enough to run per sample at 48 kHz.
+  int _noiseState = 0x9E3779B9;
+  int _ambienceSample = 0;
+  double _ambienceLow = 0;
+  double _ambienceLow2 = 0;
 
   @override
   String get id => 'realtime_effects';
@@ -25,6 +49,15 @@ class RealtimeVoiceEffectEngine implements VoiceEngine {
         isRealtime: true,
         requiresReferenceAudio: false,
         recommendedSampleRate: 48000,
+        supportsCpu: true,
+        supportsGpu: false,
+        modelKind: VoiceModelKind.effect,
+      );
+
+  @override
+  Future<VoiceEngineStatus> checkStatus(EngineConfig config) async =>
+      const VoiceEngineStatus.available(
+        'DSP voice effects run in-process and are always available.',
       );
 
   @override
@@ -32,8 +65,14 @@ class RealtimeVoiceEffectEngine implements VoiceEngine {
     final effectName = config.getOr<String>('effect', 'none');
     effect = VoiceEffectType.values.firstWhere(
       (e) => e.name == effectName,
-      orElse: () => VoiceEffectType.none,
+      orElse: () => throw ArgumentError.value(
+        effectName,
+        'effect',
+        'Unsupported voice effect',
+      ),
     );
+    _resetAmbience();
+    _echoBuffer.clear();
   }
 
   @override
@@ -51,6 +90,10 @@ class RealtimeVoiceEffectEngine implements VoiceEngine {
         return _bandLimitAndDistort(input);
       case VoiceEffectType.echo:
         return _addEcho(input);
+      case VoiceEffectType.rain:
+      case VoiceEffectType.crowd:
+      case VoiceEffectType.wind:
+        return _addAmbience(input, effect);
     }
   }
 
@@ -123,7 +166,8 @@ class RealtimeVoiceEffectEngine implements VoiceEngine {
       out[i] = (src[i] + echoVal).clamp(-1.0, 1.0);
     }
     if (_echoBuffer.length > input.sampleRate * 2) {
-      _echoBuffer.removeRange(0, _echoBuffer.length - (input.sampleRate * 2).round());
+      _echoBuffer.removeRange(
+          0, _echoBuffer.length - (input.sampleRate * 2).round());
     }
     return AudioFrame(
       samples: out,
@@ -133,11 +177,76 @@ class RealtimeVoiceEffectEngine implements VoiceEngine {
     );
   }
 
+  /// Mixes a synthesised ambience bed under the voice. The voice is kept at
+  /// full level; the bed is intentionally quiet so speech stays intelligible.
+  /// This is environment *sound*, not a change to the speaker's voice.
+  AudioFrame _addAmbience(AudioFrame input, VoiceEffectType kind) {
+    final src = input.samples;
+    final out = Float32List(src.length);
+    final sampleRate = input.sampleRate.toDouble();
+
+    // One-pole cutoff plus output gain per ambience. Rain wants bright hiss,
+    // crowd a mid-band murmur, wind a low rumble.
+    final (lowCoeff, gain) = switch (kind) {
+      VoiceEffectType.rain => (0.10, 0.16),
+      VoiceEffectType.crowd => (0.09, 0.16),
+      VoiceEffectType.wind => (0.02, 0.16),
+      _ => (0.02, 0.0),
+    };
+
+    for (var i = 0; i < src.length; i++) {
+      final white = _nextWhiteNoise();
+      _ambienceLow += lowCoeff * (white - _ambienceLow);
+      _ambienceLow2 += (lowCoeff * 0.35) * (_ambienceLow - _ambienceLow2);
+
+      final seconds = (_ambienceSample + i) / sampleRate;
+      final bed = switch (kind) {
+        VoiceEffectType.rain =>
+          (white - _ambienceLow) * (0.75 + 0.25 * sin(2 * pi * 0.09 * seconds)),
+        VoiceEffectType.crowd => (_ambienceLow - _ambienceLow2) *
+            (0.6 + 0.4 * sin(2 * pi * 0.4 * seconds)) *
+            2.5,
+        VoiceEffectType.wind =>
+          _ambienceLow * (0.45 + 0.55 * sin(2 * pi * 0.12 * seconds)) * 6.0,
+        _ => 0.0,
+      };
+
+      out[i] = (src[i] + bed * gain).clamp(-1.0, 1.0);
+    }
+    _ambienceSample += src.length;
+
+    return AudioFrame(
+      samples: out,
+      sampleRate: input.sampleRate,
+      channels: input.channels,
+      timestamp: input.timestamp,
+    );
+  }
+
+  /// xorshift32 mapped to [-1, 1). Deterministic across runs, which keeps
+  /// ambience tests stable and avoids importing `dart:math`'s Random.
+  double _nextWhiteNoise() {
+    var x = _noiseState;
+    x ^= (x << 13) & 0xFFFFFFFF;
+    x ^= x >> 17;
+    x ^= (x << 5) & 0xFFFFFFFF;
+    _noiseState = x & 0xFFFFFFFF;
+    return (_noiseState / 0x80000000) - 1.0;
+  }
+
+  void _resetAmbience() {
+    _noiseState = 0x9E3779B9;
+    _ambienceSample = 0;
+    _ambienceLow = 0;
+    _ambienceLow2 = 0;
+  }
+
   @override
   Future<void> stop() async {}
 
   @override
   Future<void> dispose() async {
     _echoBuffer.clear();
+    _resetAmbience();
   }
 }

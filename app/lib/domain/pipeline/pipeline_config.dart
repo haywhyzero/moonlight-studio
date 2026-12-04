@@ -13,7 +13,7 @@ class PipelineConfig {
   /// Per-engine settings, keyed by engine id, handed to that engine's
   /// initialize() as an EngineConfig. Examples:
   ///   'realtime_effects': {'effect': 'pitchDown'}
-  ///   'voice_clone': {'pthPath': '...', 'indexPath': '...'}
+  ///   'seed_vc': {'referenceAudioPath': '...'}
   final Map<String, Map<String, dynamic>> engineSettings;
 
   const PipelineConfig({
@@ -26,16 +26,22 @@ class PipelineConfig {
     this.engineSettings = const {},
   });
 
-  /// Defaults to the engines that actually do something today
-  /// (SimpleAvatarEngine + DSP voice effects). The motion tracker is still
-  /// the mock one — no real tracker exists yet.
+  /// Defaults to a safe camera passthrough and real ONNX face tracking.
+  /// LivePortrait animation is not selectable as the default until its
+  /// PyTorch checkpoints have an ONNX runtime implementation.
   factory PipelineConfig.developmentDefault() => const PipelineConfig(
-        motionTrackerId: 'mock_motion',
-        avatarEngineId: 'simple_avatar',
+        motionTrackerId: 'onnx_face_tracker',
+        avatarEngineId: 'mock_avatar',
         lipSyncEngineId: null,
         voiceEngineId: 'realtime_effects',
-        virtualCameraProviderId: 'obs_virtual_camera',
+        virtualCameraProviderId: 'moonlight_studio_camera',
         virtualMicrophoneProviderId: 'virtual_audio_cable',
+        engineSettings: {
+          'inswapper_onnx': {
+            'swapperModelPath': 'models/faceswap/inswapper_128.onnx',
+            'recognitionModelPath': 'models/faceswap/recognition_model.onnx',
+          },
+        },
       );
 
   PipelineConfig copyWith({
@@ -49,17 +55,29 @@ class PipelineConfig {
       PipelineConfig(
         motionTrackerId: motionTrackerId ?? this.motionTrackerId,
         avatarEngineId: avatarEngineId ?? this.avatarEngineId,
-        lipSyncEngineId: clearLipSync ? null : (lipSyncEngineId ?? this.lipSyncEngineId),
+        lipSyncEngineId:
+            clearLipSync ? null : (lipSyncEngineId ?? this.lipSyncEngineId),
         voiceEngineId: voiceEngineId ?? this.voiceEngineId,
         virtualCameraProviderId: virtualCameraProviderId,
         virtualMicrophoneProviderId: virtualMicrophoneProviderId,
         engineSettings: engineSettings ?? this.engineSettings,
       );
 
+  /// Returns a copy with [key] removed from [engineId]'s settings.
+  PipelineConfig withoutSetting(String engineId, String key) {
+    final updated = {
+      for (final e in engineSettings.entries)
+        e.key: Map<String, dynamic>.of(e.value),
+    };
+    updated[engineId]?.remove(key);
+    return copyWith(engineSettings: updated);
+  }
+
   /// Returns a copy with [key] set to [value] inside [engineId]'s settings.
   PipelineConfig withSetting(String engineId, String key, dynamic value) {
     final updated = {
-      for (final e in engineSettings.entries) e.key: Map<String, dynamic>.of(e.value),
+      for (final e in engineSettings.entries)
+        e.key: Map<String, dynamic>.of(e.value),
     };
     (updated[engineId] ??= {})[key] = value;
     return copyWith(engineSettings: updated);

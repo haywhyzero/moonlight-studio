@@ -1,0 +1,461 @@
+{
+  "schemaVersion": 1,
+  "enginesSubdirectory": "engines",
+  "entries": [
+    {
+      "id": "meanvc2",
+      "name": "MeanVC2",
+      "group": "Voice conversion",
+      "engine": "meanvc2",
+      "version": "0.1.0",
+      "homepage": "https://github.com/ASLP-lab/MeanVC2",
+      "summary": "Zero-shot voice conversion on the CPU. Installs the MeanVC2 checkout, configs, and the 40 ms / 120 ms checkpoints.",
+      "notes": "Downloads the upstream checkout and the official Hugging Face checkpoints, plus the small WavLM config that upstream normally extracts from Microsoft's release. No manual initialization step is needed. Choose the 40 ms or 120 ms model in Voice Studio, and use Set up Python for this engine's environment.",
+      "installDir": "meanvc2",
+      "requires": ["python"],
+      "pythonRequirements": "meanvc2",
+      "pythonSizeMb": 400,
+      "download": [
+        {
+          "url": "https://codeload.github.com/ASLP-lab/MeanVC2/zip/13acf84c1bf135ea5edad9c245b345289b06b33e",
+          "sha256": "df33c51677d3bfeb230ffcf9c7d4a010beba0fee740ccca020aa004832abc095",
+          "format": "zip",
+          "stripRoot": true,
+          "fileName": ""
+        },
+        {
+          "url": "https://huggingface.co/ASLP-lab/MeanVC2/resolve/main/meanvc2_120ms_40ms.safetensors",
+          "sha256": "04ea21a4fb55400469e6004ae842c3e7f059f759e92946fb95123418cad5d818",
+          "format": "file",
+          "fileName": "meanvc2_120ms_40ms.safetensors",
+          "into": "ckpts/pretrained_models"
+        },
+        {
+          "url": "https://huggingface.co/ASLP-lab/MeanVC2/resolve/main/meanvc2_40ms_40ms.safetensors",
+          "sha256": "01caafec9a3991a5514df9412952d24ae3370406358a01e20e03df41f2f5d515",
+          "format": "file",
+          "fileName": "meanvc2_40ms_40ms.safetensors",
+          "into": "ckpts/pretrained_models"
+        },
+        {
+          "url": "https://huggingface.co/ASLP-lab/MeanVC2/resolve/main/fastu2pp_160ms.pt",
+          "sha256": "9a372c1b7178f564a15da1cd36901d7d0c9081a2fabf53cb6cc0d971deca4928",
+          "format": "file",
+          "fileName": "fastu2pp_160ms.pt",
+          "into": "preprocess/ckpts"
+        },
+        {
+          "url": "https://huggingface.co/ASLP-lab/MeanVC2/resolve/main/fastu2pp_80ms.pt",
+          "sha256": "4338739bd13e0f7718276373e9547ce1f9aa02ec0867452860df9e837f90e4d2",
+          "format": "file",
+          "fileName": "fastu2pp_80ms.pt",
+          "into": "preprocess/ckpts"
+        },
+        {
+          "url": "https://huggingface.co/ASLP-lab/MeanVC2/resolve/main/vocos.pt",
+          "sha256": "df1f2ba9f7ac35c96832579421ee1ed913a68c3a1d2f8a6536739f902f194a93",
+          "format": "file",
+          "fileName": "vocos.pt",
+          "into": "ckpts/vocos"
+        },
+        {
+          "url": "https://huggingface.co/hidoba/wavlm_large_finetune/resolve/main/wavlm_large_finetune.pth",
+          "sha256": "51f07e3b94d9e0262a6a675ef5a087be3dd09e8c62e9d886827f44f82fe7f94b",
+          "format": "file",
+          "fileName": "wavlm_large_finetune.pth",
+          "into": "preprocess/ckpts"
+        },
+        {
+          "asset": "assets/models/meanvc2/wavlm_large_cfg.pt",
+          "sha256": "d818f832a88c36cefe8b4b472ad0dca50606b485abfbc12c5c123b3abd61bfcc",
+          "format": "file",
+          "fileName": "wavlm_large_cfg.pt",
+          "into": "preprocess/ckpts"
+        }
+      ],
+      "settings": [
+        { "field": "voice.meanvc2RepoPath", "path": "." }
+      ],
+      "verify": [
+        "runtime/run_rt.py",
+        "ckpts/vocos/vocos.pt",
+        "preprocess/ckpts/wavlm_large_finetune.pth",
+        "preprocess/ckpts/wavlm_large_cfg.pt",
+        "ckpts/pretrained_models/meanvc2_120ms_40ms.safetensors",
+        "ckpts/pretrained_models/meanvc2_40ms_40ms.safetensors",
+        "src/config/config_120ms_40ms.json",
+        "src/config/config_40ms_40ms.json",
+        "preprocess/ckpts/fastu2pp_160ms.pt",
+        "preprocess/ckpts/fastu2pp_80ms.pt"
+      ]
+    },
+    {
+      "id": "seedvc",
+      "name": "Seed-VC",
+      "group": "Voice conversion",
+      "engine": "seed_vc",
+      "version": "0.1.0",
+      "homepage": "https://github.com/Plachtaa/seed-vc",
+      "summary": "Real-time zero-shot voice conversion. Installs the Seed-VC real-time checkout; its checkpoints download from Hugging Face on first use.",
+      "notes": "Use an NVIDIA CUDA GPU for real-time conversion; CPU inference is not fast enough for live calls. After the files are installed, use Set up Python to create this engine's environment with torch, torchaudio, librosa, soundfile, einops, and python-dotenv.",
+      "installDir": "seed-vc",
+      "requires": ["python", "cuda"],
+      "pythonRequirements": "seedvc",
+      "pythonSizeMb": 3200,
+      "download": {
+        "url": "https://codeload.github.com/Plachtaa/seed-vc/zip/51383efd921027683c89e5348211d93ff12ac2a8",
+        "sha256": "72a27a1d20efec1489041eac2854e3e1c9c23d650ac15900821ad3ab367f0290",
+        "format": "zip",
+        "stripRoot": true,
+        "fileName": ""
+      },
+      "settings": [
+        { "field": "voice.seedvcRepoPath", "path": "." }
+      ],
+      "verify": [
+        "real-time-gui.py"
+      ]
+    },
+    {
+      "id": "beatrice-model-pack",
+      "name": "Beatrice 2 model pack",
+      "group": "Voice conversion",
+      "engine": "beatrice",
+      "version": "2.0.0-rc.0",
+      "homepage": "https://prj-beatrice.com/",
+      "summary": "The official Beatrice 2 voice model pack, including the .toml descriptor and the five .bin weights.",
+      "notes": "Beatrice 2 is free to use, but the vendor's terms do not allow redistributing the model files. This downloads the official pack directly from prj-beatrice.com into a stable folder and points the Beatrice engine at it. The VST3 entry also ships a small default pack; install this official pack for the intended voices.",
+      "installDir": "beatrice-model-pack",
+      "requires": [],
+      "download": {
+        "url": "https://storage.prj-beatrice.com/beatrice_2.0.0-rc.0_official_model_1.zip",
+        "sha256": "046273adf7403143c64fabe1f84645f3a0349fdaf6aad23055a0dda23a2efe8f",
+        "format": "zip",
+        "stripRoot": true,
+        "fileName": "",
+        "referer": "https://prj-beatrice.com/"
+      },
+      "settings": [
+        { "field": "voice.beatriceModelPath", "path": "." }
+      ],
+      "verify": [
+        "beatrice_2.0.0-rc.0_official_model_1.toml",
+        "phone_extractor.bin",
+        "pitch_estimator.bin",
+        "speaker_embeddings.bin",
+        "waveform_generator.bin",
+        "embedding_setter.bin"
+      ]
+    },
+    {
+      "id": "beatrice-vst3",
+      "name": "Beatrice 2 VST3",
+      "group": "Voice conversion",
+      "engine": "beatrice",
+      "version": "2.0.0-rc.3",
+      "homepage": "https://prj-beatrice.com/",
+      "summary": "The official Beatrice 2 VST3 bundle, downloaded directly from the vendor and hosted locally by the Beatrice engine.",
+      "notes": "Beatrice 2 is free to use, but the vendor's terms do not allow redistributing the plugin files. This downloads the official Windows VST3 bundle from prj-beatrice.com. The zip also contains a default model pack; install the separate model pack entry for the official voices. Use Set up Python to create the pedalboard environment.",
+      "installDir": "beatrice-vst3",
+      "requires": [],
+      "pythonRequirements": "beatrice",
+      "pythonSizeMb": 160,
+      "download": {
+        "url": "https://storage.prj-beatrice.com/beatrice_2.0.0-rc.3_win.zip",
+        "sha256": "fa5b05196796194155618360079eff5471cad5f58fbd108b5a0c6948ca2bf0a1",
+        "format": "zip",
+        "stripRoot": true,
+        "fileName": "",
+        "referer": "https://prj-beatrice.com/"
+      },
+      "settings": [
+        { "field": "voice.beatriceVstPath", "path": "beatrice_2.0.0-rc.3.vst3" }
+      ],
+      "verify": [
+        "beatrice_2.0.0-rc.3.vst3/Contents/x86_64-win/beatrice_2.0.0-rc.3.vst3"
+      ]
+    },
+    {
+      "id": "face-tracker",
+      "name": "Face tracker",
+      "group": "Motion",
+      "engine": "onnx_face_tracker",
+      "version": "0.1.0",
+      "homepage": "https://github.com/deepinsight/insightface",
+      "summary": "The InsightFace detector and 106-point landmark model used by the default ONNX face tracker.",
+      "notes": "The tracker needs only these two ONNX files (~21 MB), downloaded directly from Hugging Face. Installing the LivePortrait pack also provides them, so either entry satisfies the tracker. Use Set up Python to install onnxruntime, opencv, and the other motion packages.",
+      "installDir": "face-tracker",
+      "requires": ["python", "directml"],
+      "pythonRequirements": "motion",
+      "pythonSizeMb": 180,
+      "download": [
+        {
+          "url": "https://huggingface.co/myn0908/Live-Portrait-ONNX/resolve/main/det_10g.onnx",
+          "sha256": "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91",
+          "format": "file",
+          "stripRoot": false,
+          "fileName": "det_10g.onnx",
+          "into": "models/buffalo_l"
+        },
+        {
+          "url": "https://huggingface.co/myn0908/Live-Portrait-ONNX/resolve/main/2d106det.onnx",
+          "sha256": "f001b856447c413801ef5c42091ed0cd516fcd21f2d6b79635b1e733a7109dbf",
+          "format": "file",
+          "stripRoot": false,
+          "fileName": "2d106det.onnx",
+          "into": "models/buffalo_l"
+        }
+      ],
+      "settings": [],
+      "verify": [
+        "models/buffalo_l/det_10g.onnx",
+        "models/buffalo_l/2d106det.onnx"
+      ]
+    },
+    {
+      "id": "liveportrait",
+      "name": "LivePortrait",
+      "group": "Avatar",
+      "engine": "liveportrait",
+      "version": "0.1.0",
+      "homepage": "https://github.com/KwaiVGI/LivePortrait",
+      "summary": "LivePortrait ONNX graphs and the InsightFace detector used by the local avatar engine.",
+      "notes": "Downloads the public LivePortrait ONNX exports (about 860 MB) from the myn0908 mirror plus the InsightFace detector. The worker discovers each graph's input and output names at load time, so these graphs and locally exported ones both work. Use Set up Python to install onnxruntime-directml, opencv, and the other avatar packages. LivePortrait's weights have their own license; check it before commercial use.",
+      "installDir": "liveportrait",
+      "requires": ["python", "directml"],
+      "pythonRequirements": "liveportrait",
+      "pythonSizeMb": 260,
+      "download": [
+        {
+          "url": "https://huggingface.co/myn0908/Live-Portrait-ONNX/resolve/main/appearance_feature_extractor.onnx",
+          "sha256": "e9cd2bd864a970f25bbe660e132778fc7f81a4f32945a97940a6225c8b2dafb0",
+          "format": "file",
+          "fileName": "appearance_feature_extractor.onnx",
+          "into": "liveportrait"
+        },
+        {
+          "url": "https://huggingface.co/myn0908/Live-Portrait-ONNX/resolve/main/motion_extractor.onnx",
+          "sha256": "6be4dcb59827a5c9af587c8d7eb07bc9f5128ea01856e9b78cf7db316787cf86",
+          "format": "file",
+          "fileName": "motion_extractor.onnx",
+          "into": "liveportrait"
+        },
+        {
+          "url": "https://huggingface.co/myn0908/Live-Portrait-ONNX/resolve/main/warping.onnx",
+          "sha256": "3dbdccbd99417da27d8280111f18990bbaaebf54d08435e25bb48ef6ecf0bbf7",
+          "format": "file",
+          "fileName": "warping_module.onnx",
+          "into": "liveportrait"
+        },
+        {
+          "url": "https://huggingface.co/myn0908/Live-Portrait-ONNX/resolve/main/spade_generator.onnx",
+          "sha256": "16c815413f4b56537af1eca6cf92b83221d6ee8f5f9f65212c533a4dc8ae155d",
+          "format": "file",
+          "fileName": "spade_generator.onnx",
+          "into": "liveportrait"
+        },
+        {
+          "url": "https://huggingface.co/myn0908/Live-Portrait-ONNX/resolve/main/stitching_retargeting.onnx",
+          "sha256": "c81f802bce8ef81a6d78a90850f10812fdb28be37dd65375d75ff7926f5fb7ab",
+          "format": "file",
+          "fileName": "stitching_retargeting_module.onnx",
+          "into": "liveportrait"
+        },
+        {
+          "url": "https://huggingface.co/myn0908/Live-Portrait-ONNX/resolve/main/landmark.onnx",
+          "sha256": "31d22a5041326c31f19b78886939a634a5aedcaa5ab8b9b951a1167595d147db",
+          "format": "file",
+          "fileName": "landmark.onnx",
+          "into": "liveportrait"
+        },
+        {
+          "url": "https://huggingface.co/myn0908/Live-Portrait-ONNX/resolve/main/det_10g.onnx",
+          "sha256": "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91",
+          "format": "file",
+          "fileName": "det_10g.onnx",
+          "into": "insightface/models/buffalo_l"
+        },
+        {
+          "url": "https://huggingface.co/myn0908/Live-Portrait-ONNX/resolve/main/2d106det.onnx",
+          "sha256": "f001b856447c413801ef5c42091ed0cd516fcd21f2d6b79635b1e733a7109dbf",
+          "format": "file",
+          "fileName": "2d106det.onnx",
+          "into": "insightface/models/buffalo_l"
+        }
+      ],
+      "settings": [],
+      "verify": [
+        "liveportrait/appearance_feature_extractor.onnx",
+        "liveportrait/motion_extractor.onnx",
+        "liveportrait/warping_module.onnx",
+        "liveportrait/spade_generator.onnx",
+        "liveportrait/stitching_retargeting_module.onnx",
+        "liveportrait/landmark.onnx",
+        "insightface/models/buffalo_l/det_10g.onnx",
+        "insightface/models/buffalo_l/2d106det.onnx"
+      ]
+    },
+    {
+      "id": "inswapper",
+      "name": "InSwapper model",
+      "group": "Avatar",
+      "engine": "inswapper",
+      "version": "0.1.0",
+      "homepage": "https://github.com/deepinsight/insightface",
+      "summary": "The inswapper_128.onnx face-swap model and the ArcFace recognition model used by the DirectML avatar path.",
+      "notes": "The InSwapper weights carry their own non-commercial license and come from a community Hugging Face mirror; install them only if your use complies. The manager also installs the standard w600k_r50 ArcFace model as recognition_model.onnx, then use Set up Python for the face-swap packages.",
+      "installDir": "inswapper",
+      "requires": ["directml"],
+      "pythonRequirements": "faceswap",
+      "pythonSizeMb": 160,
+      "download": [
+        {
+          "url": "https://huggingface.co/ezioruan/inswapper_128.onnx/resolve/main/inswapper_128.onnx",
+          "sha256": "e4a3f08c753cb72d04e10aa0f7dbe3deebbf39567d4ead6dce08e98aa49e16af",
+          "format": "file",
+          "stripRoot": false,
+          "fileName": "inswapper_128.onnx",
+          "into": "."
+        },
+        {
+          "url": "https://huggingface.co/richarrrddd/w600k_r50_v1/resolve/main/w600k_r50.onnx",
+          "sha256": "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43",
+          "format": "file",
+          "stripRoot": false,
+          "fileName": "recognition_model.onnx",
+          "into": "."
+        }
+      ],
+      "settings": [],
+      "verify": [
+        "inswapper_128.onnx",
+        "recognition_model.onnx"
+      ]
+    },
+    {
+      "id": "musetalk",
+      "name": "MuseTalk",
+      "group": "Lip sync",
+      "engine": "musetalk",
+      "version": "0.1.0",
+      "homepage": "https://github.com/TMElyralab/MuseTalk",
+      "summary": "MuseTalk checkpoints and its shared model set (SD-VAE, Whisper, DWPose, SyncNet).",
+      "notes": "Automatic download is not available yet: the weights span several repositories and total several GB, and one required face-parse asset is Google Drive only. MuseTalk inference is not wired into the app yet; use the upstream download_weights script if you need the files locally.",
+      "installDir": "musetalk",
+      "requires": ["python", "cuda"],
+      "pythonRequirements": "musetalk",
+      "pythonSizeMb": 900,
+      "download": {
+        "url": "",
+        "sha256": "",
+        "format": "zip",
+        "stripRoot": true,
+        "fileName": ""
+      },
+      "settings": [],
+      "verify": []
+    },
+    {
+      "id": "wav2lip",
+      "name": "Wav2Lip",
+      "group": "Lip sync",
+      "engine": "wav2lip",
+      "version": "0.1.0",
+      "homepage": "https://github.com/Rudrabha/Wav2Lip",
+      "summary": "Wav2Lip GAN checkpoint and the Wav2Lip inference code.",
+      "notes": "Downloads the exact wav2lip_gan.pth file linked from Rudrabha/Wav2Lip's README on Google Drive. The worker code is already staged by the installer. Wav2Lip's per-frame streaming pre/post-processing is still being wired, so the engine reports that it is not ready even with the checkpoint installed. Wav2Lip's README also limits it to personal, research, and non-commercial use; check that before monetizing a stream.",
+      "installDir": "wav2lip",
+      "requires": ["python", "cuda"],
+      "pythonRequirements": "wav2lip",
+      "pythonSizeMb": 500,
+      "download": {
+        "url": "https://drive.usercontent.google.com/download?id=15G3U08c8xsCkOqQxE38Z2XXDnPcOptNk&export=download&confirm=t",
+        "sha256": "180cfd49d31d47f195d5bfc62830ffe2c40724b7bbbce6faadc73ac6ab1a3b8e",
+        "format": "file",
+        "stripRoot": false,
+        "fileName": "wav2lip_gan.pth",
+        "into": "checkpoints"
+      },
+      "settings": [],
+      "verify": [
+        "checkpoints/wav2lip_gan.pth"
+      ]
+    },
+    {
+      "id": "python-runtime",
+      "name": "Python runtime",
+      "group": "Runtime",
+      "engine": "python",
+      "version": "3.11.18",
+      "homepage": "https://github.com/astral-sh/python-build-standalone",
+      "summary": "Uses a compatible Python already on this PC. The portable 3.11 build is a fallback for machines without Python.",
+      "notes": "Every local engine launches a Python worker. Moonlight Studio first looks for Python 3.10–3.12 on PATH, through the py launcher, and in the usual Program Files folders. The portable python-build-standalone archive is only downloaded when no compatible interpreter is found, or when an engine needs the older 3.11 pins (Wav2Lip and MuseTalk). Models creates each engine's environment and installs its packages on top of whichever interpreter is used.",
+      "installDir": "python-runtime",
+      "requires": [],
+      "download": {
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.11.18%2B20261201-x86_64-pc-windows-msvc-install_only.tar.gz",
+        "sha256": "d43c7fd5ee3382cc92cdc4f7de18d075f9d8354565a7d47b2ca8d83ae0750e0d",
+        "format": "tar.gz",
+        "stripRoot": true,
+        "fileName": ""
+      },
+      "settings": [],
+      "verify": [
+        "python.exe"
+      ]
+    },
+    {
+      "id": "ffmpeg",
+      "name": "FFmpeg",
+      "group": "Runtime",
+      "engine": "ffmpeg",
+      "version": "9.1",
+      "homepage": "https://www.gyan.dev/ffmpeg/builds/",
+      "summary": "The capture backend for camera and microphone input. Not needed when ffmpeg is already on PATH.",
+      "notes": "Moonlight Studio runs FFmpeg for DirectShow device discovery and raw camera/microphone capture. After installing it here, the app uses this copy automatically.",
+      "installDir": "ffmpeg",
+      "requires": [],
+      "download": {
+        "url": "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip",
+        "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
+        "format": "zip",
+        "stripRoot": true,
+        "fileName": ""
+      },
+      "settings": [],
+      "verify": [
+        "bin/ffmpeg.exe"
+      ]
+    },
+    {
+      "id": "vb-cable",
+      "name": "VB-CABLE virtual microphone",
+      "group": "System",
+      "engine": "virtual_audio_cable",
+      "version": "Pack 46",
+      "homepage": "https://vb-audio.com/Cable/",
+      "summary": "The virtual audio driver that lets Discord, Zoom, and OBS use Moonlight Studio's processed voice as a microphone.",
+      "notes": "Downloads the official VB-CABLE package and opens the vendor's signed setup. Windows shows a UAC prompt because this is a kernel audio driver; approve it, finish the vendor installer, then reboot. The app detects the CABLE device after the reboot. Until then audio still plays through your normal output device.",
+      "installDir": "vb-cable",
+      "requires": ["admin", "reboot"],
+      "download": {
+        "url": "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip",
+        "sha256": "bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90",
+        "format": "zip",
+        "stripRoot": false,
+        "fileName": ""
+      },
+      "installer": {
+        "executable": "VBCABLE_Setup_x64.exe",
+        "elevated": true,
+        "reboot": true
+      },
+      "detect": {
+        "kind": "soundDevice",
+        "match": "CABLE"
+      },
+      "settings": [],
+      "verify": []
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'audio_source.dart';
+import '../runtime/runtime_paths.dart';
 
 /// Enumerates Windows dshow audio input devices via FFmpeg. Same
 /// mechanism/tradeoffs as FfmpegCameraDiscovery — see its doc comment.
@@ -10,7 +11,7 @@ class FfmpegAudioDiscovery implements AudioDiscovery {
   @override
   Future<List<AudioDevice>> list() async {
     final result = await Process.run(
-      ffmpegPath,
+      resolveFfmpegExecutable(ffmpegPath),
       ['-hide_banner', '-list_devices', 'true', '-f', 'dshow', '-i', 'dummy'],
       runInShell: true,
     );
@@ -47,7 +48,8 @@ class FfmpegAudioDiscovery implements AudioDiscovery {
       final name = match.group(1)!;
       final typeSuffix = match.group(2);
 
-      final isAudio = typeSuffix != null ? typeSuffix.contains('audio') : inAudioSection;
+      final isAudio =
+          typeSuffix != null ? typeSuffix.contains('audio') : inAudioSection;
       if (isAudio) {
         devices.add(AudioDevice(id: name, label: name));
       }

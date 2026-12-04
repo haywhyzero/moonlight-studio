@@ -1,17 +1,24 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-/// Localhost-only JSON-over-WebSocket client for talking to a Python
-/// worker process. Never connects beyond 127.0.0.1.
+import 'binary_frame_codec.dart';
+
+/// Localhost-only WebSocket client for talking to a Python worker process.
+/// Never connects beyond 127.0.0.1.
 ///
-/// Wire format (one JSON object per message) — see
-/// python/common/protocol/messages.py for the authoritative description:
-///   -> {"type": "prepare", ...engine-specific fields}
-///   -> {"type": "frame", "seq": 1, "payload_b64": "..."}
-///   <- {"type": "prepare_result", "success": true|false, "error": ...}
-///   <- {"type": "result", "seq": 1, "payload_b64": "..."}
-///   <- {"type": "error", "message": "..."}
+/// Two wire versions share the socket (see
+/// `python/common/protocol/messages.py` and `docs/worker-protocol.md`):
+///
+/// * v1, text JSON — `{"type": "frame", "payload_b64": "..."}`.
+/// * v2, binary — `[u32 headerLen][JSON header][raw payload]` via
+///   [sendFrame]. Video payloads are raw BGRA, avoiding PNG/base64 work.
+///
+/// Inbound binary messages are surfaced as the decoded header map with an
+/// extra `payload` entry ([Uint8List]), so engines can read
+/// `message['payload']` without caring which version the worker used.
 class WorkerIpcClient {
   final int port;
   WebSocketChannel? _channel;
@@ -22,13 +29,14 @@ class WorkerIpcClient {
   Stream<Map<String, dynamic>> get messages => _responses.stream;
 
   /// Connects with retries. A Python worker takes seconds to start
-  /// listening (importing torch alone can take 10+ s the first time), so
+  /// listening while backend models initialize, so
   /// a single connection attempt right after spawning the process would
   /// just get refused. Retries until [timeout], but gives up early if
   /// [shouldAbort] reports the worker process already died — no point
-  /// waiting a minute on a process that crashed on import.
+  /// waiting on a process that crashed on import. Model initialization can
+  /// take several minutes on first launch, so the default allows that warmup.
   Future<void> connect({
-    Duration timeout = const Duration(seconds: 90),
+    Duration timeout = const Duration(minutes: 5),
     bool Function()? shouldAbort,
     String Function()? failureDetail,
   }) async {
@@ -43,13 +51,28 @@ class WorkerIpcClient {
         );
       }
       try {
-        final channel = WebSocketChannel.connect(Uri.parse('ws://127.0.0.1:$port'));
+        final channel =
+            WebSocketChannel.connect(Uri.parse('ws://127.0.0.1:$port'));
         await channel.ready;
         _channel = channel;
         channel.stream.listen(
           (raw) {
-            final decoded = jsonDecode(raw as String) as Map<String, dynamic>;
-            _responses.add(decoded);
+            if (raw is String) {
+              final decoded = jsonDecode(raw) as Map<String, dynamic>;
+              _responses.add(decoded);
+              return;
+            }
+            if (raw is List<int>) {
+              final frame = BinaryFrameCodec.decode(raw);
+              _responses.add({
+                ...frame.header,
+                'payload': frame.payload,
+              });
+              return;
+            }
+            _responses.addError(
+              FormatException('Unexpected worker message type: ${raw.runtimeType}'),
+            );
           },
           onError: (Object e) => _responses.addError(e),
           onDone: () {},
@@ -66,8 +89,14 @@ class WorkerIpcClient {
     );
   }
 
+  /// Sends a complete text-JSON message (protocol v1 and control messages).
   void send(Map<String, dynamic> message) {
     _channel?.sink.add(jsonEncode(message));
+  }
+
+  /// Sends a v2 binary message with a raw payload.
+  void sendFrame(Map<String, dynamic> header, Uint8List payload) {
+    _channel?.sink.add(BinaryFrameCodec.encode(header, payload));
   }
 
   Future<void> close() async {

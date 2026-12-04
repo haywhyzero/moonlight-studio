@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import '../../domain/models/audio_frame.dart';
+import '../runtime/runtime_paths.dart';
 
 /// Captures raw PCM audio from a Windows dshow microphone via FFmpeg,
 /// mirroring FfmpegCameraCapture. Emits mono 32-bit float samples so
@@ -33,16 +34,22 @@ class FfmpegAudioCapture {
   Future<void> start() async {
     final args = [
       '-hide_banner',
-      '-loglevel', 'error',
-      '-f', 'dshow',
-      '-i', 'audio=$deviceName',
-      '-ac', '1',
-      '-ar', '$sampleRate',
-      '-f', 'f32le',
+      '-loglevel',
+      'error',
+      '-f',
+      'dshow',
+      '-i',
+      'audio=$deviceName',
+      '-ac',
+      '1',
+      '-ar',
+      '$sampleRate',
+      '-f',
+      'f32le',
       'pipe:1',
     ];
 
-    _process = await Process.start(ffmpegPath, args);
+    _process = await Process.start(resolveFfmpegExecutable(ffmpegPath), args);
     _stdoutSub = _process!.stdout.listen(_onData, onError: (e) {
       _frameController.addError(e);
     });

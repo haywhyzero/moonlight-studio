@@ -2,7 +2,6 @@ import 'dart:async';
 import '../interfaces/motion_tracker.dart';
 import '../interfaces/avatar_engine.dart';
 import '../interfaces/lip_sync_engine.dart';
-import '../interfaces/voice_engine.dart';
 import '../interfaces/virtual_camera_provider.dart';
 import '../interfaces/virtual_microphone_provider.dart';
 import '../models/video_frame.dart';
@@ -10,9 +9,13 @@ import '../models/audio_frame.dart';
 import '../models/motion_data.dart';
 import '../models/avatar.dart';
 import '../models/engine_config.dart';
+import '../models/engine_capabilities.dart';
 import '../services/engine_registry.dart';
+import '../../core/logging/session_log.dart';
 import '../../core/performance/metrics_collector.dart';
 import 'pipeline_config.dart';
+import 'pipeline_health.dart';
+import 'voice_engine_manager.dart';
 
 /// Owns the live pipeline for one studio run.
 ///
@@ -22,7 +25,7 @@ import 'pipeline_config.dart';
 /// always takes effect.
 ///
 /// Frame flow (see docs/architecture.md):
-///   camera -> motionTracker -> avatarEngine -> [lipSyncEngine] -> preview
+///   camera -> [motionTracker] -> avatarEngine -> [lipSyncEngine] -> preview
 ///   mic -> voiceEngine -> local monitor + virtualMicrophone
 ///
 /// The watermark/compositor stage is deliberately out of this path for
@@ -34,50 +37,235 @@ class StudioSession {
   MotionTracker? _motionTracker;
   AvatarEngine? _avatarEngine;
   LipSyncEngine? _lipSyncEngine;
-  VoiceEngine? _voiceEngine;
+  final VoiceEngineManager _voice = VoiceEngineManager();
   VirtualCameraProvider? _virtualCamera;
   VirtualMicrophoneProvider? _virtualMicrophone;
 
   final StreamController<VideoFrame> previewController =
       StreamController<VideoFrame>.broadcast();
   final MetricsCollector metrics = MetricsCollector();
+  final StreamController<PipelineHealth> _healthController =
+      StreamController<PipelineHealth>.broadcast();
+  PipelineHealth _health = PipelineHealth.ok();
   AudioFrame? _latestAudioFrame;
 
+  /// Wall clock used only for frame pacing, so tests can advance time
+  /// without sleeping.
+  final DateTime Function() _clock;
+  DateTime? _lastPacedFrameAt;
+  Duration _frameInterval = Duration.zero;
+
   bool _running = false;
+  int _runGeneration = 0;
   bool get isRunning => _running;
 
-  StudioSession({required this.registry, required this.config});
+  /// Current pipeline health, and a stream of changes. Errors are throttled:
+  /// repeating the same failure does not flood the UI.
+  PipelineHealth get health => _health;
+  Stream<PipelineHealth> get healthChanges => _healthController.stream;
+
+  void reportHealth(PipelineHealth health) {
+    if (_health.level == health.level &&
+        _health.stage == health.stage &&
+        _health.message == health.message) {
+      return;
+    }
+    _health = health;
+    SessionLog.write(
+      'health',
+      '${health.level.name} ${health.stage ?? '-'}: ${health.message ?? ''}',
+    );
+    if (!_healthController.isClosed) {
+      _healthController.add(health);
+    }
+  }
+
+  void _reportStageFailure(
+    String stage,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    reportHealth(PipelineHealth.failed(
+      stage: stage,
+      message: error.toString(),
+      detail: stackTrace.toString(),
+    ));
+  }
+
+  void _reportRecoveredIfNeeded() {
+    final warning = _captureWarning;
+    if (warning != null) {
+      reportHealth(PipelineHealth.degraded(
+        stage: 'camera capture',
+        message: warning,
+      ));
+      return;
+    }
+    // A camera device problem is a setup issue that a successful frame
+    // cannot clear; keep its banner instead of overwriting it.
+    _reportVirtualCameraState();
+    if (_virtualCamera?.unavailableReason != null) return;
+    _reportVoiceState();
+    if (_voiceWarning != null) return;
+    _reportVirtualMicrophoneState();
+    if (_virtualMicrophoneWarning != null) return;
+    if (!_health.isOk) {
+      reportHealth(PipelineHealth.ok());
+    }
+  }
+
+  String? _captureWarning;
+
+  /// Records an asynchronous camera-capture problem (for example FFmpeg's
+  /// "real-time buffer too full") or clears it with null once the device is
+  /// keeping up again. Kept out of the per-frame success path so a working
+  /// inference cannot hide a capture device that is falling behind.
+  void reportCaptureWarning(String? message) {
+    if (_captureWarning == message) return;
+    _captureWarning = message;
+    if (message == null) {
+      _reportRecoveredIfNeeded();
+    } else {
+      reportHealth(PipelineHealth.degraded(
+        stage: 'camera capture',
+        message: message,
+      ));
+    }
+  }
+
+  /// A camera that is running but cannot publish (device not installed,
+  /// mapping held by another session, ...) is a setup problem: keep the
+  /// preview alive and explain it, instead of failing every frame.
+  void _reportVirtualCameraState() {
+    final reason = _virtualCamera?.unavailableReason;
+    if (reason != null) {
+      reportHealth(PipelineHealth.degraded(
+        stage: 'virtual camera',
+        message: reason,
+      ));
+    }
+  }
+
+  /// Audio is not required for video, so a missing or busy virtual audio cable
+  /// is reported in the banner rather than failing the session.
+  String? _virtualMicrophoneWarning;
+
+  /// Voice conversion (Seed-VC) is optional too. If the worker or model is not
+  /// installed the session keeps the raw microphone path alive instead of
+  /// failing video, which is the whole point of keeping audio isolated.
+  String? get _voiceWarning => _voice.warning;
+
+  bool get audioDegraded =>
+      _voice.warning != null || _virtualMicrophoneWarning != null;
+  String? get audioWarning => _voice.warning ?? _virtualMicrophoneWarning;
+
+  void _reportVoiceState() {
+    final warning = _voiceWarning;
+    if (warning != null) {
+      reportHealth(PipelineHealth.degraded(
+        stage: 'voice engine',
+        message: warning,
+      ));
+    }
+  }
+
+  void _reportVirtualMicrophoneState() {
+    final warning = _virtualMicrophoneWarning;
+    if (warning != null) {
+      reportHealth(PipelineHealth.degraded(
+        stage: 'virtual microphone',
+        message: warning,
+      ));
+    }
+  }
+
+  StudioSession({
+    required this.registry,
+    required this.config,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
 
   EngineConfig _settingsFor(String engineId) =>
       EngineConfig(config.engineSettings[engineId] ?? const {});
+
+  /// Frames per second this run is allowed to process.
+  ///
+  /// The `frameRateCap` engine setting wins; otherwise the engine's
+  /// [AvatarEngineCapabilities.recommendedFps] is used. A cap of 0 (or less)
+  /// disables pacing and lets the scheduler run as fast as the engine can.
+  /// Caps at or above 30 are effectively uncapped because capture itself runs
+  /// at 24-30 fps.
+  int _frameRateCap() {
+    final fallback = _avatarEngine?.capabilities.recommendedFps ?? 0;
+    return _settingsFor(config.avatarEngineId).getOr<int>(
+      'frameRateCap',
+      fallback,
+    );
+  }
 
   /// Initializes and starts every engine in the configured pipeline.
   /// [avatarImagePath] is handed to the avatar engine's prepareAvatar().
   /// Throws (with a human-readable message) if any engine fails — on
   /// failure everything already started is torn down again.
-  Future<void> start({String? avatarImagePath}) async {
-    _motionTracker = registry.getMotionTracker(config.motionTrackerId);
+  Future<void> start({
+    String? avatarImagePath,
+    void Function(String stage)? onStartupStage,
+  }) async {
     _avatarEngine = registry.getAvatarEngine(config.avatarEngineId);
+    final motionInput = _avatarEngine?.capabilities.motionInput;
+    final needsMotion =
+        motionInput != null && motionInput != MotionInput.none;
+    final isIdentitySwap =
+        _avatarEngine?.capabilities.supportsIdentitySwap ?? false;
+    _motionTracker =
+        needsMotion ? registry.getMotionTracker(config.motionTrackerId) : null;
     _lipSyncEngine = config.lipSyncEngineId == null
         ? null
         : registry.getLipSyncEngine(config.lipSyncEngineId!);
-    _voiceEngine = registry.getVoiceEngine(config.voiceEngineId);
     _virtualCamera = registry.getVirtualCamera(config.virtualCameraProviderId);
     _virtualMicrophone =
         registry.getVirtualMicrophone(config.virtualMicrophoneProviderId);
+    _virtualMicrophoneWarning = null;
 
-    if (_motionTracker == null || _avatarEngine == null || _voiceEngine == null) {
+    final missingComponents = <String>[
+      if (needsMotion && _motionTracker == null)
+        'motion tracker "${config.motionTrackerId}"',
+      if (_avatarEngine == null) 'avatar engine "${config.avatarEngineId}"',
+      if (config.lipSyncEngineId != null && _lipSyncEngine == null)
+        'lip-sync engine "${config.lipSyncEngineId}"',
+      if (_virtualCamera == null)
+        'virtual camera provider "${config.virtualCameraProviderId}"',
+      if (_virtualMicrophone == null)
+        'virtual microphone provider "${config.virtualMicrophoneProviderId}"',
+    ];
+    if (missingComponents.isNotEmpty) {
       throw StateError(
-        'One or more configured engine ids are not registered. '
+        'Configured pipeline components are not registered: '
+        '${missingComponents.join(', ')}. '
         'Check EngineRegistry registrations at app startup.',
       );
     }
 
     try {
-      await _motionTracker!.initialize(_settingsFor(config.motionTrackerId));
+      if (needsMotion) {
+        onStartupStage?.call('Loading face-tracking model...');
+        await _motionTracker!.initialize(_settingsFor(config.motionTrackerId));
+        onStartupStage?.call('Warming up face tracker...');
+        await _motionTracker!.warmUp();
+      }
 
+      onStartupStage?.call(
+        isIdentitySwap
+            ? 'Loading local face-swap models...'
+            : 'Starting avatar engine...',
+      );
       await _avatarEngine!.initialize(_settingsFor(config.avatarEngineId));
       if (avatarImagePath != null) {
+        onStartupStage?.call(
+          isIdentitySwap
+              ? 'Preparing identity reference...'
+              : 'Preparing avatar...',
+        );
         final prep = await _avatarEngine!.prepareAvatar(
           AvatarSource(imagePath: avatarImagePath),
         );
@@ -87,73 +275,227 @@ class StudioSession {
       }
       await _avatarEngine!.start();
 
+      onStartupStage?.call('Starting voice and lip-sync engines...');
       await _lipSyncEngine?.initialize(_settingsFor(config.lipSyncEngineId!));
-      await _voiceEngine!.initialize(_settingsFor(config.voiceEngineId));
+      // Voice is optional. A Seed-VC worker that is missing a model, a GPU,
+      // or its Python environment must degrade to raw microphone passthrough
+      // instead of taking the video pipeline down with it.
+      final voice = registry.getVoiceEngine(config.voiceEngineId);
+      if (voice == null) {
+        _voice.setWarning(
+          'Voice engine "${config.voiceEngineId}" is not registered. '
+          'Microphone audio will pass through unprocessed.',
+        );
+      } else {
+        await _voice.start(
+          voice,
+          _settingsFor(config.voiceEngineId),
+        );
+      }
 
+      onStartupStage?.call('Connecting virtual camera...');
       await _virtualCamera?.initialize();
       await _virtualCamera?.start();
-      await _virtualMicrophone?.initialize();
-      await _virtualMicrophone?.start();
-    } catch (_) {
-      await _teardownEngines();
-      rethrow;
+      onStartupStage?.call('Connecting virtual microphone...');
+      try {
+        await _virtualMicrophone?.initialize();
+        await _virtualMicrophone?.start();
+      } catch (error) {
+        // Audio output is optional. A missing or busy virtual cable must not
+        // stop video processing, so report it and keep the preview alive.
+        _virtualMicrophoneWarning = 'Virtual microphone unavailable: $error';
+        try {
+          await _virtualMicrophone?.dispose();
+        } catch (_) {
+          // The provider already released its partial state on failure.
+        }
+      }
+      onStartupStage?.call('Starting capture devices...');
+    } catch (error, stackTrace) {
+      try {
+        await _teardownEngines();
+      } catch (cleanupError) {
+        Error.throwWithStackTrace(
+          StateError(
+            'Pipeline startup failed: $error. '
+            'Cleanup also failed: $cleanupError',
+          ),
+          stackTrace,
+        );
+      }
+      reportHealth(PipelineHealth.failed(
+        stage: 'startup',
+        message: error.toString(),
+        detail: stackTrace.toString(),
+      ));
+      Error.throwWithStackTrace(error, stackTrace);
     }
 
     metrics.start();
+    _runGeneration++;
     _running = true;
+    final cap = _frameRateCap();
+    // The camera path runs at 24-30 fps, so a cap at or above 30 cannot
+    // throttle anything; treating it as uncapped avoids dropping frames only
+    // because of capture jitter.
+    _frameInterval = cap > 0 && cap < 30
+        ? Duration(microseconds: (1000000 / cap).round())
+        : Duration.zero;
+    _lastPacedFrameAt = null;
+    reportHealth(PipelineHealth.ok());
+    // A camera or audio-cable setup problem does not abort the run, but the
+    // banner must survive the reset above and stay visible until it clears.
+    _reportVirtualCameraState();
+    _reportVoiceState();
+    _reportVirtualMicrophoneState();
   }
 
-  /// Called once per captured camera frame (CapturePipeline holds the
-  /// drop-if-busy gate — this assumes it isn't re-entered concurrently).
+  /// Called by CapturePipeline's serial latest-frame scheduler. The run
+  /// generation prevents a frame finishing after stop from being published.
   Future<void> processVideoFrame(VideoFrame frame) async {
-    if (!_running || _avatarEngine == null || _motionTracker == null) return;
+    if (!_running || _avatarEngine == null) return;
+    final generation = _runGeneration;
 
-    final MotionData motion = await _motionTracker!.process(frame);
-    VideoFrame output = await _avatarEngine!.process(frame, motion, null);
+    // Frame pacing: the capture device may deliver more frames than the
+    // engine can (or should) consume. A deliberate skip is counted as a
+    // dropped frame so the performance panel does not hide it.
+    if (_frameInterval > Duration.zero) {
+      final now = _clock();
+      final last = _lastPacedFrameAt;
+      if (last != null && now.difference(last) < _frameInterval) {
+        metrics.recordDroppedFrame();
+        return;
+      }
+      _lastPacedFrameAt = now;
+    }
+
+    final MotionData motion;
+    if (_motionTracker == null) {
+      motion = MotionData.empty(frame.timestamp);
+    } else {
+      try {
+        motion = await _motionTracker!.process(frame);
+      } catch (error, stackTrace) {
+        _reportStageFailure('face tracking', error, stackTrace);
+        rethrow;
+      }
+      if (!_running || generation != _runGeneration) return;
+    }
+
+    VideoFrame output;
+    try {
+      output = await _avatarEngine!.process(frame, motion, null);
+    } catch (error, stackTrace) {
+      _reportStageFailure('avatar engine', error, stackTrace);
+      rethrow;
+    }
+    if (!_running || generation != _runGeneration) return;
 
     if (_lipSyncEngine != null && _latestAudioFrame != null) {
-      output = await _lipSyncEngine!.process(output, _latestAudioFrame!);
+      try {
+        output = await _lipSyncEngine!.process(output, _latestAudioFrame!);
+      } catch (error, stackTrace) {
+        _reportStageFailure('lip sync', error, stackTrace);
+        rethrow;
+      }
+      if (!_running || generation != _runGeneration) return;
     }
 
     metrics.recordFrame(frame.timestamp);
     previewController.add(output);
-    await _virtualCamera?.pushFrame(output);
+    try {
+      await _virtualCamera!.pushFrame(output);
+    } catch (error, stackTrace) {
+      _reportStageFailure('virtual camera', error, stackTrace);
+      rethrow;
+    }
+    _reportVirtualCameraState();
+    if (_virtualCamera?.unavailableReason == null) _reportRecoveredIfNeeded();
   }
 
   Future<AudioFrame> processAudioFrame(AudioFrame frame) async {
-    if (!_running || _voiceEngine == null) return frame;
+    if (!_running) return frame;
+    final generation = _runGeneration;
     _latestAudioFrame = frame;
-    final out = await _voiceEngine!.process(frame);
-    await _virtualMicrophone?.pushAudio(out);
+
+    // Raw passthrough is a first-class path: Original voice and a failed
+    // voice engine both publish the unmodified microphone to the virtual mic.
+    var out = frame;
+    final voiceResult = await _voice.process(frame);
+    out = voiceResult.frame;
+    if (voiceResult.degraded) {
+      reportHealth(PipelineHealth.degraded(
+        stage: 'voice engine',
+        message: voiceResult.warning!,
+        detail: voiceResult.detail,
+      ));
+    }
+    if (!_running || generation != _runGeneration) return out;
+
+    final microphone = _virtualMicrophone;
+    if (microphone == null || _virtualMicrophoneWarning != null) return out;
+    try {
+      await microphone.pushAudio(out);
+    } catch (error) {
+      // WASAPI can fail while running (device removed, endpoint reconfigured).
+      // Keep the video path alive and surface the problem once.
+      _virtualMicrophoneWarning = 'Virtual microphone unavailable: $error';
+      _reportVirtualMicrophoneState();
+    }
     return out;
   }
 
+  /// Restarts just the avatar engine. Used by the cloud reconnect button so a
+  /// dropped JoyAI socket can be re-established without stopping camera or
+  /// audio (and without re-initializing local models).
+  Future<void> reconnectAvatarEngine() async {
+    final avatar = _avatarEngine;
+    if (avatar == null) return;
+    await avatar.stop();
+    await avatar.start();
+  }
+
   Future<void> _teardownEngines() async {
-    // Each step is guarded individually so one failing dispose can't
-    // leave the others (and their Python worker processes) running.
-    Future<void> safe(Future<void>? Function() step) async {
+    final errors = <Object>[];
+    Future<void> attempt(Future<void>? Function() step) async {
       try {
         await step();
-      } catch (_) {}
+      } catch (error) {
+        errors.add(error);
+      }
     }
 
-    await safe(() => _avatarEngine?.stop());
-    await safe(() => _lipSyncEngine?.stop());
-    await safe(() => _voiceEngine?.stop());
-    await safe(() => _virtualCamera?.stop());
-    await safe(() => _virtualMicrophone?.stop());
+    await attempt(() => _avatarEngine?.stop());
+    await attempt(() => _lipSyncEngine?.stop());
+    await attempt(() => _voice.stop());
+    await attempt(() => _virtualCamera?.stop());
+    await attempt(() => _virtualMicrophone?.stop());
 
-    await safe(() => _motionTracker?.dispose());
-    await safe(() => _avatarEngine?.dispose());
-    await safe(() => _lipSyncEngine?.dispose());
-    await safe(() => _voiceEngine?.dispose());
-    await safe(() => _virtualCamera?.dispose());
-    await safe(() => _virtualMicrophone?.dispose());
+    await attempt(() => _motionTracker?.dispose());
+    await attempt(() => _avatarEngine?.dispose());
+    await attempt(() => _lipSyncEngine?.dispose());
+    await attempt(() => _voice.dispose());
+    await attempt(() => _virtualCamera?.dispose());
+    await attempt(() => _virtualMicrophone?.dispose());
+
+    _motionTracker = null;
+    _avatarEngine = null;
+    _lipSyncEngine = null;
+    _virtualCamera = null;
+    _virtualMicrophone = null;
+
+    if (errors.isNotEmpty) {
+      throw StateError(
+        'One or more pipeline components failed to stop or dispose: '
+        '${errors.join('; ')}',
+      );
+    }
   }
 
   Future<void> stop() async {
     if (!_running) return;
     _running = false;
+    _runGeneration++;
     metrics.stop();
     await _teardownEngines();
   }
@@ -162,5 +504,6 @@ class StudioSession {
     await stop();
     metrics.dispose();
     await previewController.close();
+    await _healthController.close();
   }
 }

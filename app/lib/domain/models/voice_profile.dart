@@ -1,5 +1,5 @@
-/// Reserved for future voice-clone support (see docs/engines.md, section on
-/// VoiceCloneEngine). Not wired into the pipeline yet in v1.
+/// A selected reference recording for a voice-conversion engine.
+/// Seed-VC integration and persistence are not yet wired into the pipeline.
 class VoiceProfile {
   final String id;
   final String name;

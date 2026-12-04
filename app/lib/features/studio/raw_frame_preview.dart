@@ -15,7 +15,7 @@ import '../../domain/models/video_frame.dart';
 /// case.
 ///
 /// For already-encoded frames (VideoPixelFormat.encodedPng, as produced by
-/// SimpleAvatarEngine/LivePortrait/etc, which return actual image files,
+/// LivePortrait and other avatar engines, which return encoded image files,
 /// not raw buffers) this falls back to ui.instantiateImageCodec, which is
 /// the only correct way to decode a compressed format — unavoidable for
 /// those engines, but not paid for the raw passthrough path.
@@ -31,11 +31,26 @@ class _RawFramePreviewState extends State<RawFramePreview> {
   ui.Image? _image;
   StreamSubscription<VideoFrame>? _sub;
   bool _decoding = false;
+  Timer? _ageTimer;
+  DateTime? _lastFrameAt;
+  int _staleSeconds = 0;
 
   @override
   void initState() {
     super.initState();
     _sub = widget.frames.listen(_onFrame);
+    _ageTimer = Timer.periodic(const Duration(seconds: 1), (_) => _updateAge());
+  }
+
+  void _updateAge() {
+    final last = _lastFrameAt;
+    if (last == null) return;
+    final seconds = DateTime.now().difference(last).inSeconds;
+    final stale = seconds > 3;
+    final next = stale ? seconds : 0;
+    if (next != _staleSeconds) {
+      setState(() => _staleSeconds = next);
+    }
   }
 
   @override
@@ -62,7 +77,11 @@ class _RawFramePreviewState extends State<RawFramePreview> {
         return;
       }
       final old = _image;
-      setState(() => _image = image);
+      setState(() {
+        _image = image;
+        _lastFrameAt = DateTime.now();
+        _staleSeconds = 0;
+      });
       old?.dispose();
     }).catchError((_) {
       _decoding = false;
@@ -105,6 +124,7 @@ class _RawFramePreviewState extends State<RawFramePreview> {
   @override
   void dispose() {
     _sub?.cancel();
+    _ageTimer?.cancel();
     _image?.dispose();
     super.dispose();
   }
@@ -112,8 +132,44 @@ class _RawFramePreviewState extends State<RawFramePreview> {
   @override
   Widget build(BuildContext context) {
     if (_image == null) {
-      return const Icon(Icons.videocam_off_outlined, size: 40, color: Colors.white38);
+      return const Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.videocam_off_outlined, size: 40, color: Colors.white38),
+          SizedBox(height: 8),
+          Text(
+            'Waiting for the first frame',
+            style: TextStyle(color: Colors.white54, fontSize: 13),
+          ),
+          SizedBox(height: 4),
+          Text(
+            'Model engines can spend a minute or more warming up.',
+            style: TextStyle(color: Colors.white30, fontSize: 11),
+          ),
+        ],
+      );
     }
-    return RawImage(image: _image, fit: BoxFit.contain);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        RawImage(image: _image, fit: BoxFit.contain),
+        if (_staleSeconds > 0)
+          Positioned(
+            right: 8,
+            bottom: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                'Last frame ${_staleSeconds}s ago',
+                style: const TextStyle(color: Colors.white70, fontSize: 11),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 }

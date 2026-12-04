@@ -5,8 +5,9 @@ import '../models/avatar.dart';
 import '../models/engine_capabilities.dart';
 import '../models/engine_config.dart';
 
-/// Drives a prepared avatar image using tracked motion (and optionally
-/// audio, for engines with built-in lip movement).
+/// Transforms camera frames using a prepared avatar or identity reference.
+/// Engines may consume tracked motion (and optionally audio for built-in
+/// lip movement), or implement identity swapping without motion tracking.
 ///
 /// The rest of the application (Studio UI, StudioSession, Compositor) must
 /// only ever depend on this interface — never on a concrete engine like
@@ -25,8 +26,8 @@ abstract class AvatarEngine {
 
   Future<void> start();
 
-  /// Produces one output frame given the prepared avatar, this frame's
-  /// tracked motion, and optionally synced audio.
+  /// Produces one output frame from the prepared reference and camera frame.
+  /// [motion] is empty for identity-swap engines that do not track motion.
   Future<VideoFrame> process(
     VideoFrame sourceFrame,
     MotionData motion,
