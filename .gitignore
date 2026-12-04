@@ -7,19 +7,50 @@ app/windows/flutter/ephemeral/
 app/.packages
 
 # Python
-python/**/__pycache__/
-python/**/*.pyc
+**/__pycache__/
+**/*.pyc
+.venv/
 python/.venv/
 
-# Models (large, license-gated — never commit)
+# Model weights (large, license-gated — never commit)
 models/**
 !models/README.md
+**/pretrained_weights/**
+**/checkpoints/
+**/*.onnx
+**/*.pth
+**/*.safetensors
+**/*.ckpt
+
+# Benchmark and probe artifacts
+artifacts/
+*.log
+
+# Native build outputs (the DLL itself is produced by build.ps1)
+native/moonlight-vcam/build/
+*.obj
+*.exp
+
+# Installer staging, output, optional redistributable, and local test certs
+installer/stage/
+installer/dist/
+installer/redist/
+installer/certs/
 
 # Editors / OS
 .vscode/
 .idea/
 .DS_Store
 
-#Environment Variable 
+# Wrangler tool cache (local account/config state)
+.wrangler/
+
+# Gateway deployment bundles (build output)
+gateway_bundle*.zip
+
+# Environment
 .env
-python/workers/
+server/
+
+moonlight-joyai
+moonlight-joyai.pub

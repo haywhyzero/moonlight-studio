@@ -1,0 +1,229 @@
+Moonlight Studio dependency and model inventory
+===============================================
+
+Environment
+-----------
+The Flutter app's worker manager currently selects the repository .venv:
+- .venv Python 3.10.11 (this is the environment where the recorded packages below are installed).
+- System Python 3.15.0 is installed separately, but has none of the project
+  runtime packages installed and is not currently selected by the app.
+
+The project's .venv currently contains:
+- numpy 1.26.4
+- onnxruntime-directml 1.23.0 (DmlExecutionProvider and CPUExecutionProvider)
+- deepface 0.0.103
+- opencv-python 4.9.0.80
+- opencv-contrib-python-headless 4.11.0.86
+- mediapipe 1.2.0
+- websockets 16.1.1
+- Pillow 12.3.0
+- torch: not installed
+
+Flutter Windows audio output
+-----------------------------
+- The app uses the `win32` and `ffi` Dart packages for WASAPI COM interop.
+  Versions currently locked by the app: win32 5.15.0 and ffi 2.2.0.
+- No VB-CABLE driver installation was performed. The active `CABLE Input`
+  playback endpoint and delivery to a separate app are not verified here.
+
+Separate LivePortrait export environment
+----------------------------------------
+- Export requirements are pinned in python/requirements/liveportrait_export.txt.
+- A separate Python 3.10.11 environment is installed under the Copilot
+  session's private files directory. It is not the app .venv.
+- Installed export-only packages: torch 2.4.1+cpu, NumPy 1.26.4, ONNX
+  1.16.1, ONNX Runtime CPU 1.23.0, and PyYAML 6.0.2.
+- This environment is only for converting local .pth checkpoints to ONNX.
+  The app runtime remains ONNX Runtime DirectML/CPU and does not install Torch.
+
+OpenCV warning: both opencv-python and opencv-contrib-python-headless are
+installed, although they both provide cv2. The worker requirements also pin
+incompatible OpenCV versions. Do not treat the separate engine requirements
+as one compatible shared-environment install set.
+
+The Python workers using LivePortrait, MuseTalk, and Wav2Lip import
+PyTorch directly; ONNX Runtime DirectML does not run their PyTorch modules or
+.pth checkpoints.
+The shared ONNX session helper now selects DirectML then CPU on Windows and
+CPU on other platforms. PyTorch remains confined to the separate exporter;
+the generated ONNX graphs are the app runtime's model format.
+The downloader helpers are declared in python/requirements/download.txt:
+Hugging Face Hub, gdown, requests, and tqdm. They are download-time tools,
+not replacements for the inference runtimes.
+
+Models and weights
+------------------
+LivePortrait
+- Expected location: python/workers/liveportrait_worker/liveportrait/pretrained_weights/
+- Expected files:
+  - liveportrait/base_models/appearance_feature_extractor.pth
+  - liveportrait/base_models/motion_extractor.pth
+  - liveportrait/base_models/spade_generator.pth
+  - liveportrait/base_models/warping_module.pth
+  - liveportrait/retargeting_models/stitching_retargeting_module.pth
+- Status: all five expected files are present, loaded strictly into their
+  LivePortrait model definitions, and exported successfully.
+- ONNX availability: landmark.onnx is present and was loaded and run with
+  DmlExecutionProvider on the current Intel HD Graphics 515 machine. The five
+  core ONNX graphs below were exported from the local checkpoints, checked
+  with ONNX, parity-checked against PyTorch using deterministic nonzero test
+  inputs, then run in the app's ONNX Runtime environment.
+- Export command: use the isolated export environment to run
+  `python scripts/setup/export_liveportrait_onnx.py`. The expected outputs
+  are `liveportrait/{appearance_feature_extractor,motion_extractor,warping_module,spade_generator,stitching_retargeting_module}.onnx`
+  under the weights directory. All five are present and non-empty:
+  - appearance_feature_extractor.onnx: 3,352,903 bytes
+  - motion_extractor.onnx: 112,607,665 bytes
+  - warping_module.onnx: 182,399,179 bytes
+  - spade_generator.onnx: 343,561,479 bytes
+  - stitching_retargeting_module.onnx: 182,155 bytes
+- App-runtime smoke tests on this Intel HD Graphics 515 completed for all
+  five graphs. Appearance extraction and SPADE generation ran on DirectML;
+  MotionExtractor and the warping graph used a mix of DirectML and CPU nodes;
+  stitching ran on DirectML. Measured single-inference times were about 2.6 s,
+  0.8 s, 23.5 s, 33.4 s, and 7.1 s respectively (random test tensors, not a
+  full avatar frame). This is not real-time performance.
+- Runtime behavior on this machine: the InsightFace RetinaFace ONNX detector
+  fails on DirectML at Reshape_223 and successfully retries on CPU. The
+  landmark ONNX submodel completes its warmup on DirectML. Both providers
+  are now selected with runtime-error fallback for these preprocessing models.
+- A persistent ONNX frame adapter is implemented, including fixed-background
+  avatar paste-back. An end-to-end smoke test with `testPic.png` produced a
+  288x288 frame; all 9,215 pixels outside the paste-back mask matched the
+  source exactly. A second run used `testPic2.png` as a different-pose
+  driving frame: 67,211 of 71,206 masked pixels changed while all unmasked
+  background pixels remained identical. The initial run took 621 s to
+  initialize, 95 s to prepare, and 198 s for one frame; a repeated run took
+  129 s, 31 s, and 92 s respectively. This verifies pose-driven output and
+  fixed-background compositing for these two images, but is still nowhere
+  near real-time on the Intel HD 515.
+- Other non-empty files in this downloaded tree:
+  - liveportrait/landmark.onnx
+  - insightface/models/buffalo_l/2d106det.onnx and det_10g.onnx
+  - liveportrait_animals/xpose.pth, base_models/*.pth,
+    base_models_v1.1/*.pth, and retargeting_models/stitching_retargeting_module.pth
+  These animal models are present but are not used by the current worker.
+
+ONNX face tracking
+- Uses the bundled InsightFace buffalo_l det_10g.onnx detector and
+  2d106det.onnx 106-point landmark model through python/common/onnx_session.py.
+- The worker is wired into the Flutter motion-tracker registry and returns
+  normalized landmarks/confidence through the existing WebSocket IPC.
+- DirectML detector inference fails for the tested HD Graphics 515 adapter;
+  that request retries on CPU. A blank-frame end-to-end request took about
+  13 seconds, so the current fallback is functional but not real-time on this
+  machine. Real-face accuracy and latency still need testing.
+
+  ONNX face swapping
+  - The app has an InSwapper-compatible worker/engine and a UI for selecting a
+    local swap model and identity-recognition model. It uses the selected
+    reference image for identity and changes only the largest camera-frame
+    face; no weight files are automatically downloaded.
+  - `python/requirements/faceswap.txt` lists the additional ONNX/OpenCV
+    inference dependencies. The development `.venv` has NumPy 1.26.4, ONNX
+    1.16.1, ONNX Runtime 1.23.0 (DirectML and CPU), OpenCV 5.0.0, and
+    scikit-image 0.24.0. Detector/landmark sessions initialized in a worker
+    startup probe; swap inference has been run and benchmarked.
+  - Licensed local weights are present on the development machine at
+    `models/faceswap/inswapper_128.onnx` (554 MB) and
+    `models/faceswap/recognition_model.onnx` (174 MB). They are untracked and
+    must never be committed or redistributed without a documented licence;
+    the installer supplies them separately in M8. The existing
+    InsightFace detector/landmark assets carry non-commercial research
+    restrictions; verify all model licenses and provenance for the intended
+    use before selecting or redistributing them.
+  - Real inference is verified: 10.47 s p50 per 640×360 frame with the `auto`
+    provider on the development laptop (`docs/perf/2026-11-17-inswapper-auto.json`).
+    Full app-level output through the live camera is the remaining manual test.
+
+  DeepFace
+- DeepFace is a library, not a model weight. Its default face detector is not
+  VGG-Face. VGG-Face is a face-recognition model and is not currently used by
+  this project's LivePortrait face-detection call.
+- The DeepFace weights cache directory exists but contains no listed files.
+  The current OpenCV face-detection call does not require VGG-Face weights.
+- VGG-Face weights: not present in the DeepFace cache.
+
+MuseTalk
+- Download command: python scripts/setup/download_musetalk_weights.py
+- Expected files under python/workers/musetalk_worker/musetalk/models/:
+  - musetalk/musetalk.json and musetalk/pytorch_model.bin
+  - musetalkV15/musetalk.json and musetalkV15/unet.pth
+  - sd-vae-ft-mse/config.json and diffusion_pytorch_model.bin
+  - whisper/config.json, pytorch_model.bin, preprocessor_config.json, tiny.pt
+  - dwpose/dw-ll_ucoco_384.pth
+  - syncnet/latentsync_syncnet.pt
+  - face-parse-bisent/79999_iter.pth and resnet18-5c106cde.pth
+- Status: all expected files above are missing. The downloader validates
+  Hugging Face/Google Drive outputs and verifies the OpenAI Whisper tiny
+  checkpoint's SHA-256. End-to-end worker inference remains incomplete.
+
+Wav2Lip
+- Download command: python scripts/setup/download_wav2lip_weights.py
+- Expected checkpoint:
+  python/workers/wav2lip_worker/wav2lip/checkpoints/wav2lip_gan.pth
+- Face-detection S3FD weights are fetched by upstream code on first use and
+  cached by PyTorch; they are not included in the downloader.
+- The S3FD cache file is present at
+  ~/.cache/torch/hub/checkpoints/s3fd-619a316812.pth (89,843,225 bytes).
+- Status: wav2lip_gan.pth is present (145,829,145 bytes). This confirms the
+  file exists, not that it loads with the current environment; worker
+  inference integration is incomplete.
+
+Other Torch cache files
+- ~/.cache/torch/hub/checkpoints/2DFAN4-cd938726ad.zip is present
+  (96,316,515 bytes). No audited project source references this file, so its
+  origin and use are unconfirmed.
+
+Seed-VC CPU feasibility benchmark (not part of the app runtime)
+- Upstream source checkout: Plachtaa/seed-vc, commit
+  51383efd921027683c89e5348211d93ff12ac2a8 (2025-04-20), cloned into the
+  session's private files area for review only. The repository is archived
+  and GPL-3.0; it is not vendored in the app.
+- The candidate tiny conversion checkpoint is
+  DiT_uvit_tat_xlsr_ema.pth (142,112,203 bytes), with
+  config_dit_mel_seed_uvit_xlsr_tiny.yml. Its runtime also requires the
+  facebook/wav2vec2-xls-r-300m encoder (pytorch_model.bin, 1,269,737,156
+  bytes), FunAudioLLM/CosyVoice-300M hift.pt (81,896,716 bytes), and
+  funasr/campplus campplus_cn_common.bin (28,036,335 bytes).
+- Status: source reviewed; no Seed-VC model weights downloaded. CPU-only
+  torchaudio 2.4.1 was added to the isolated LivePortrait export environment
+  for a feasibility attempt. Installing the remaining benchmark dependencies
+  stalled while downloading the 46.2 MB SciPy wheel (the temporary download
+  remained 0 bytes), so inference was not run. The upstream real-time GUI
+  also has CUDA-only timing calls on its CPU path.
+
+Cloud and voice integration dependencies (app-side)
+---------------------------------------------------
+The JoyAI cloud engine and the Seed-VC voice engine add no Flutter
+dependencies. They use packages already locked by the app:
+- web_socket_channel 2.4.5 (cloud WebSocket + local worker IPC)
+- image 4.10.1 (reference-image validation, JPEG encode/decode)
+- path_provider 2.1.3 (settings.json support-directory location)
+- file_picker 8.x (reference image/audio pickers)
+- ffi 2.2.0 and win32 5.15.0 (existing virtual-microphone WASAPI interop)
+
+JoyAI-Video-Edit 1.1 server
+- Not installed and not hosted by this repository. It is a Linux/CUDA Python
+  service and must not be installed into the Flutter app or the app .venv.
+- No endpoint, token, IP, or credential is stored in the repository.
+- Live inference is pending a GPU host (Lium is intended but not purchased).
+- See docs/joyai-integration.md.
+
+Seed-VC realtime voice conversion
+- Not installed in the current .venv: torch is absent, and no Seed-VC
+  checkout or model weights are present locally.
+- GPL-3.0; user-installed in a separate Python 3.10 environment. The app only
+  references the checkout path and interpreter path.
+- Worker imports are listed in python/requirements/seedvc.txt. The first
+  conversion downloads the realtime tiny checkpoint and its encoder/vocoder
+  from Hugging Face.
+- Requires CUDA or Apple MPS; CPU-only is rejected at runtime.
+- See docs/seed-vc-integration.md.
+
+Maintenance
+-----------
+Whenever dependencies are installed or models/weights are downloaded, update
+this file with package versions, exact model/checkpoint names, destination
+paths, and a verified/pending status. Do not mark a model installed unless the
+expected files were checked.

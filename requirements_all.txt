@@ -1,0 +1,27 @@
+# requirements_all.txt
+# This file contains a minimal set of packages needed for all engines.
+# It is safe to use with the venv created by setup_env.ps1.
+
+# Core libraries
+numpy==1.26.4
+opencv-python==4.10.0.84
+pillow==10.2.0
+tyro==0.8.5
+pyyaml==6.0.1
+
+# PyTorch (CPU or CUDA, pick the right one after creating venv)
+# Replace the placeholder with the actual torch wheel URL if needed.
+# torch==2.3.0+cpu
+# torch==2.3.0+cu118 (if you have CUDA 11.8)
+
+# LivePortrait dependencies
+# These are listed in python/requirements/liveportrait.txt but kept for reference
+# scipy, imageio, lmdb, tqdm, rich, ffmpeg-python, onnx, onnxruntime-gpu,
+# scikit-image, albumentations, matplotlib, imageio-ffmpeg, pykalman, pillow
+
+# MuseTalk dependencies (same for simplicity)
+# diffusers, accelerate, tensorflow, tensorboard, transformers, huggingface_hub,
+# librosa, einops, gdown, imageio[ffmpeg], omegaconf, ffmpeg-python, moviepy
+
+# Wav2Lip and optional model-backed engines: see their isolated requirements files.
+deepface
