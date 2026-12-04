@@ -1,0 +1,6 @@
+# JoyAI gateway runtime.
+# These ranges match the versions the gateway test suite was verified against.
+fastapi>=0.115,<0.116
+uvicorn[standard]>=0.30,<0.31
+httpx>=0.27,<0.28
+websockets>=14,<17
