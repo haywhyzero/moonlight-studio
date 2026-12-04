@@ -1,32 +1,30 @@
 # Development Mode
 
-Run the app with zero AI models installed using the mock engines already
-wired up in `lib/app/bootstrap.dart` and the default config
-(`config/default.yaml`, `avatar.engine: simple_avatar`, `motion.engine:
-mock_motion`, `lipsync.engine: none`):
+Run the app using the runtime defaults wired in `app/lib/app/bootstrap.dart`
+and `PipelineConfig.developmentDefault()`:
 
 ```
-Camera → MockMotionTracker → SimpleAvatarEngine → Compositor → Virtual Camera
+Camera → OnnxMotionTracker → MockAvatarEngine (passthrough) → Preview
+Microphone → RealtimeVoiceEffectEngine → VB-CABLE output (if installed)
 ```
 
-This exercises the complete pipeline — camera capture, motion data flow,
-avatar processing, watermarking, and virtual device output — before any
-GPU model is installed. Switch `avatar.engine` to `mock_avatar` for pure
-passthrough, or to `liveportrait` once you've completed its setup (see
-`docs/engine-evaluation.md` and the docstring in
-`lib/engines/avatar/live_portrait/live_portrait_engine.dart`).
+The app does not load `config/default.yaml`. The default avatar engine is
+passthrough; the compositor/watermark is not connected to the active
+`StudioSession` path. LivePortrait is an experimental portrait-reenactment
+engine, not identity face swapping, and is far slower than real time on the
+tested Intel HD Graphics 515. See `docs/engine-evaluation.md`.
 
 ## Running Python workers standalone (for debugging)
 
-```
-cd python
-pip install -r requirements/base.txt
-python workers/liveportrait_worker/main.py --port 8801
+From the repository root, use the project's Python environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r python\requirements\base.txt
+.\.venv\Scripts\python.exe python\workers\liveportrait_worker\main.py --port 8801
 ```
 
-It will report `DEGRADED liveportrait model/code not installed` on
-stdout until you complete the setup steps in its own docstring — this is
-expected and correct behavior, not a bug.
+The worker reports missing exports or setup errors on stdout. Consult its
+docstring and the model inventory before attempting inference.
 
 ## Tests
 
@@ -35,6 +33,14 @@ cd app
 flutter test
 ```
 
-`tests/domain/` covers the registry, pipeline config, and session
-lifecycle using the mock engines only — no Flutter widget dependencies,
-no AI model required.
+`app/test/` contains Flutter/Dart tests using mock engines and small
+fixtures; they do not prove model-backed inference or real virtual-device
+delivery.
+
+## Paid access and onboarding
+
+The subscription service, device policy, daily usage limit, and onboarding
+flow are documented in
+[subscriptions-and-onboarding.md](./subscriptions-and-onboarding.md). The
+local service runs on `http://127.0.0.1:8787` with `PAYMENT_PROVIDER=mock` by
+default.

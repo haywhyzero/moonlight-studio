@@ -1,0 +1,177 @@
+{
+  "date": "2026-11-17",
+  "kind": "engine-bench",
+  "label": "liveportrait-spade-cpu",
+  "machine": {
+    "cpu": "Intel(R) Core(TM) m7-6Y75 CPU @ 1.20GHz",
+    "cores": 4,
+    "ram_gb": 7.88,
+    "os": "Windows-10-10.0.19045-SP0",
+    "gpu": "Intel(R) HD Graphics 515"
+  },
+  "runtime": {
+    "python": "3.10.11",
+    "onnxruntime": "1.23.0",
+    "onnxruntime_available": [
+      "DmlExecutionProvider",
+      "CPUExecutionProvider"
+    ],
+    "opencv": "5.0.0",
+    "numpy": "1.26.4",
+    "psutil": "7.2.2",
+    "provider_env": "auto",
+    "model_provider_env": {
+      "spade_generator": "cpu"
+    }
+  },
+  "args": {
+    "engine": "liveportrait",
+    "frames": 3,
+    "warmup": 1,
+    "provider": "auto",
+    "model_providers": {
+      "spade_generator": "cpu"
+    },
+    "resolution": "512x512"
+  },
+  "measurements": {
+    "engine": "liveportrait",
+    "input": {
+      "identity": {
+        "path": "C:/Users/Hp/Desktop/gitRepos/moonlight-studio/testPic.png",
+        "width": 288,
+        "height": 288,
+        "sha256": "51824bcb9b0910a9fc2562475269bbf3c8d6180c6b73b0701a03418021f70a33"
+      },
+      "driving": {
+        "path": "C:/Users/Hp/Desktop/gitRepos/moonlight-studio/testPic2.png",
+        "width": 498,
+        "height": 501,
+        "sha256": "6d6d0c699c656802341d8461879d20f0412c35d15575af178f86167d46c7ca2e"
+      },
+      "driving_used_width": 512,
+      "driving_used_height": 512
+    },
+    "cold": {
+      "adapter_create_s": 90.96,
+      "prepare_s": 21.06,
+      "first_frame_s": 81.36,
+      "first_frame_stages": {
+        "frame": 81.34728560000076,
+        "crop": 2.5133907000126783,
+        "model.appearance_feature_extractor": null,
+        "model.motion_extractor": 2.193437600013567,
+        "model.warping_module": 25.63886239999556,
+        "model.spade_generator": 50.56424889998743,
+        "model.stitching_retargeting_module": 0.17311949998838827,
+        "paste": 0.10405470000114292,
+        "encode_bgra": 0.0061412999930325896,
+        "bgra_bytes": 331776,
+        "output_width": 288,
+        "output_height": 288
+      }
+    },
+    "sessions": {
+      "appearance_feature_extractor": [
+        "DmlExecutionProvider",
+        "CPUExecutionProvider"
+      ],
+      "motion_extractor": [
+        "DmlExecutionProvider",
+        "CPUExecutionProvider"
+      ],
+      "warping_module": [
+        "DmlExecutionProvider",
+        "CPUExecutionProvider"
+      ],
+      "spade_generator": [
+        "CPUExecutionProvider"
+      ],
+      "stitching_retargeting_module": [
+        "DmlExecutionProvider",
+        "CPUExecutionProvider"
+      ]
+    },
+    "output_size": [
+      288,
+      288
+    ],
+    "frames": 3,
+    "warmup_frames": 1,
+    "peak_rss_mb": 948.5,
+    "measurements": {
+      "crop": {
+        "count": 3,
+        "p50_ms": 5269.73,
+        "p95_ms": 9051.98,
+        "min_ms": 2081.25,
+        "max_ms": 9051.98,
+        "mean_ms": 5467.65
+      },
+      "model.motion_extractor": {
+        "count": 3,
+        "p50_ms": 1551.09,
+        "p95_ms": 1946.55,
+        "min_ms": 1256.6,
+        "max_ms": 1946.55,
+        "mean_ms": 1584.75
+      },
+      "model.warping_module": {
+        "count": 3,
+        "p50_ms": 20578.29,
+        "p95_ms": 23852.29,
+        "min_ms": 20057.94,
+        "max_ms": 23852.29,
+        "mean_ms": 21496.17
+      },
+      "model.spade_generator": {
+        "count": 3,
+        "p50_ms": 42617.65,
+        "p95_ms": 55126.97,
+        "min_ms": 36014.15,
+        "max_ms": 55126.97,
+        "mean_ms": 44586.26
+      },
+      "model.stitching_retargeting_module": {
+        "count": 3,
+        "p50_ms": 9.4,
+        "p95_ms": 16.98,
+        "min_ms": 4.8,
+        "max_ms": 16.98,
+        "mean_ms": 10.39
+      },
+      "paste": {
+        "count": 3,
+        "p50_ms": 107.91,
+        "p95_ms": 650.22,
+        "min_ms": 45.17,
+        "max_ms": 650.22,
+        "mean_ms": 267.76
+      },
+      "encode_bgra": {
+        "count": 3,
+        "p50_ms": 9.11,
+        "p95_ms": 63.69,
+        "min_ms": 6.63,
+        "max_ms": 63.69,
+        "mean_ms": 26.48
+      },
+      "frame": {
+        "count": 3,
+        "p50_ms": 77722.37,
+        "p95_ms": 83814.01,
+        "min_ms": 59914.26,
+        "max_ms": 83814.01,
+        "mean_ms": 73816.88
+      },
+      "other": {
+        "count": 3,
+        "p50_ms": 191.75,
+        "p95_ms": 927.4,
+        "min_ms": 92.52,
+        "max_ms": 927.4,
+        "mean_ms": 403.89
+      }
+    }
+  }
+}

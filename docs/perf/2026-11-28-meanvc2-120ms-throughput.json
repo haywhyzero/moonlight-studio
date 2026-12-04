@@ -1,0 +1,27 @@
+{
+  "timestamp": "2026-11-28T03:04:30",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 78 Stepping 3, GenuineIntel",
+  "python": "3.10.11",
+  "worker_python": "C:\\models\\MeanVC2\\.venv\\Scripts\\python.exe",
+  "repo": "C:\\models\\MeanVC2",
+  "reference": "C:\\models\\Beatrice\\test_speech.wav",
+  "model": "120ms",
+  "captureRate": 48000,
+  "blockMs": 20,
+  "sourceSeconds": 12.0,
+  "speed": 0.0,
+  "workerStartupSeconds": 0.788,
+  "loadSeconds": 75.776,
+  "dropped": {
+    "samples": 0,
+    "percent": 0.0
+  },
+  "fedSeconds": 12.0,
+  "wallSeconds": 13.941,
+  "rtf": 1.162,
+  "outputSeconds": 11.591,
+  "firstAudioSeconds": 0.165,
+  "degraded": null
+}

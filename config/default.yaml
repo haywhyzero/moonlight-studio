@@ -17,7 +17,7 @@ performance:
   target_fps: 24
 
 virtual_camera:
-  provider: obs_virtual_camera
+  provider: moonlight_studio_camera
 
 virtual_microphone:
   provider: virtual_audio_cable

@@ -1,0 +1,10 @@
+; Exports for the Moonlight Studio virtual camera DLL.
+; COM (and regsvr32) load these by name from the DLL, so they must stay
+; undecorated: x64 has a single calling convention, so no name mangling is
+; applied here. PRIVATE keeps them out of the import library, which is what
+; the linker expects for COM entry points.
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
+    DllRegisterServer PRIVATE
+    DllUnregisterServer PRIVATE

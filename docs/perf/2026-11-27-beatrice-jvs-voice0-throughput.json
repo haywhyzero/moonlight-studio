@@ -1,0 +1,535 @@
+{
+  "timestamp": "2026-11-27T06:48:13",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 78 Stepping 3, GenuineIntel",
+  "python": "3.10.11",
+  "worker_python": "C:\\Users\\Hp\\Desktop\\gitRepos\\moonlight-studio\\.venv\\Scripts\\python.exe",
+  "vst": "C:\\models\\Beatrice\\vst\\beatrice_2.0.0-rc.3\\beatrice_2.0.0-rc.3.vst3",
+  "model": "C:\\models\\Beatrice\\vst\\beatrice_2.0.0-rc.3\\beatrice_paraphernalia_jvs\\beatrice_paraphernalia_jvs.toml",
+  "voice": 0,
+  "sourcePitch": 52.0,
+  "formantShift": 0.0,
+  "pitchOffset": 0.0,
+  "outputGainDb": 0.0,
+  "captureRate": 48000,
+  "blockMs": 10,
+  "sourceSeconds": 12.53,
+  "speed": 0.0,
+  "workerStartupSeconds": 0.727,
+  "latencySamples": 1728,
+  "pitchShift": -2.125,
+  "voices": [
+    {
+      "index": 0,
+      "name": "jvs001",
+      "averagePitch": 49.875
+    },
+    {
+      "index": 1,
+      "name": "jvs002",
+      "averagePitch": 56.625
+    },
+    {
+      "index": 2,
+      "name": "jvs003",
+      "averagePitch": 50.875
+    },
+    {
+      "index": 3,
+      "name": "jvs004",
+      "averagePitch": 59.125
+    },
+    {
+      "index": 4,
+      "name": "jvs005",
+      "averagePitch": 49.25
+    },
+    {
+      "index": 5,
+      "name": "jvs006",
+      "averagePitch": 43.5
+    },
+    {
+      "index": 6,
+      "name": "jvs007",
+      "averagePitch": 56.125
+    },
+    {
+      "index": 7,
+      "name": "jvs008",
+      "averagePitch": 57.625
+    },
+    {
+      "index": 8,
+      "name": "jvs009",
+      "averagePitch": 46.875
+    },
+    {
+      "index": 9,
+      "name": "jvs010",
+      "averagePitch": 61.125
+    },
+    {
+      "index": 10,
+      "name": "jvs011",
+      "averagePitch": 51.125
+    },
+    {
+      "index": 11,
+      "name": "jvs012",
+      "averagePitch": 46.5
+    },
+    {
+      "index": 12,
+      "name": "jvs013",
+      "averagePitch": 50.25
+    },
+    {
+      "index": 13,
+      "name": "jvs014",
+      "averagePitch": 60.875
+    },
+    {
+      "index": 14,
+      "name": "jvs015",
+      "averagePitch": 59.625
+    },
+    {
+      "index": 15,
+      "name": "jvs016",
+      "averagePitch": 55.25
+    },
+    {
+      "index": 16,
+      "name": "jvs017",
+      "averagePitch": 56.5
+    },
+    {
+      "index": 17,
+      "name": "jvs018",
+      "averagePitch": 56.875
+    },
+    {
+      "index": 18,
+      "name": "jvs019",
+      "averagePitch": 58.0
+    },
+    {
+      "index": 19,
+      "name": "jvs020",
+      "averagePitch": 48.875
+    },
+    {
+      "index": 20,
+      "name": "jvs021",
+      "averagePitch": 44.875
+    },
+    {
+      "index": 21,
+      "name": "jvs022",
+      "averagePitch": 46.625
+    },
+    {
+      "index": 22,
+      "name": "jvs023",
+      "averagePitch": 47.25
+    },
+    {
+      "index": 23,
+      "name": "jvs024",
+      "averagePitch": 59.125
+    },
+    {
+      "index": 24,
+      "name": "jvs025",
+      "averagePitch": 57.375
+    },
+    {
+      "index": 25,
+      "name": "jvs026",
+      "averagePitch": 59.75
+    },
+    {
+      "index": 26,
+      "name": "jvs027",
+      "averagePitch": 58.375
+    },
+    {
+      "index": 27,
+      "name": "jvs028",
+      "averagePitch": 46.125
+    },
+    {
+      "index": 28,
+      "name": "jvs029",
+      "averagePitch": 57.125
+    },
+    {
+      "index": 29,
+      "name": "jvs030",
+      "averagePitch": 59.25
+    },
+    {
+      "index": 30,
+      "name": "jvs031",
+      "averagePitch": 47.0
+    },
+    {
+      "index": 31,
+      "name": "jvs032",
+      "averagePitch": 52.625
+    },
+    {
+      "index": 32,
+      "name": "jvs033",
+      "averagePitch": 49.75
+    },
+    {
+      "index": 33,
+      "name": "jvs034",
+      "averagePitch": 46.375
+    },
+    {
+      "index": 34,
+      "name": "jvs035",
+      "averagePitch": 56.375
+    },
+    {
+      "index": 35,
+      "name": "jvs036",
+      "averagePitch": 59.25
+    },
+    {
+      "index": 36,
+      "name": "jvs037",
+      "averagePitch": 44.875
+    },
+    {
+      "index": 37,
+      "name": "jvs038",
+      "averagePitch": 57.625
+    },
+    {
+      "index": 38,
+      "name": "jvs039",
+      "averagePitch": 58.75
+    },
+    {
+      "index": 39,
+      "name": "jvs040",
+      "averagePitch": 57.875
+    },
+    {
+      "index": 40,
+      "name": "jvs041",
+      "averagePitch": 49.75
+    },
+    {
+      "index": 41,
+      "name": "jvs042",
+      "averagePitch": 48.125
+    },
+    {
+      "index": 42,
+      "name": "jvs043",
+      "averagePitch": 56.375
+    },
+    {
+      "index": 43,
+      "name": "jvs044",
+      "averagePitch": 48.0
+    },
+    {
+      "index": 44,
+      "name": "jvs045",
+      "averagePitch": 48.875
+    },
+    {
+      "index": 45,
+      "name": "jvs046",
+      "averagePitch": 48.75
+    },
+    {
+      "index": 46,
+      "name": "jvs047",
+      "averagePitch": 49.0
+    },
+    {
+      "index": 47,
+      "name": "jvs048",
+      "averagePitch": 45.0
+    },
+    {
+      "index": 48,
+      "name": "jvs049",
+      "averagePitch": 48.375
+    },
+    {
+      "index": 49,
+      "name": "jvs050",
+      "averagePitch": 48.25
+    },
+    {
+      "index": 50,
+      "name": "jvs051",
+      "averagePitch": 58.625
+    },
+    {
+      "index": 51,
+      "name": "jvs052",
+      "averagePitch": 50.5
+    },
+    {
+      "index": 52,
+      "name": "jvs053",
+      "averagePitch": 57.625
+    },
+    {
+      "index": 53,
+      "name": "jvs054",
+      "averagePitch": 49.0
+    },
+    {
+      "index": 54,
+      "name": "jvs055",
+      "averagePitch": 57.75
+    },
+    {
+      "index": 55,
+      "name": "jvs056",
+      "averagePitch": 56.75
+    },
+    {
+      "index": 56,
+      "name": "jvs057",
+      "averagePitch": 56.375
+    },
+    {
+      "index": 57,
+      "name": "jvs058",
+      "averagePitch": 57.0
+    },
+    {
+      "index": 58,
+      "name": "jvs059",
+      "averagePitch": 57.5
+    },
+    {
+      "index": 59,
+      "name": "jvs060",
+      "averagePitch": 57.75
+    },
+    {
+      "index": 60,
+      "name": "jvs061",
+      "averagePitch": 59.0
+    },
+    {
+      "index": 61,
+      "name": "jvs062",
+      "averagePitch": 56.625
+    },
+    {
+      "index": 62,
+      "name": "jvs063",
+      "averagePitch": 58.0
+    },
+    {
+      "index": 63,
+      "name": "jvs064",
+      "averagePitch": 56.125
+    },
+    {
+      "index": 64,
+      "name": "jvs065",
+      "averagePitch": 58.75
+    },
+    {
+      "index": 65,
+      "name": "jvs066",
+      "averagePitch": 59.0
+    },
+    {
+      "index": 66,
+      "name": "jvs067",
+      "averagePitch": 59.0
+    },
+    {
+      "index": 67,
+      "name": "jvs068",
+      "averagePitch": 47.375
+    },
+    {
+      "index": 68,
+      "name": "jvs069",
+      "averagePitch": 57.375
+    },
+    {
+      "index": 69,
+      "name": "jvs070",
+      "averagePitch": 48.375
+    },
+    {
+      "index": 70,
+      "name": "jvs071",
+      "averagePitch": 45.375
+    },
+    {
+      "index": 71,
+      "name": "jvs072",
+      "averagePitch": 57.875
+    },
+    {
+      "index": 72,
+      "name": "jvs073",
+      "averagePitch": 49.375
+    },
+    {
+      "index": 73,
+      "name": "jvs074",
+      "averagePitch": 46.125
+    },
+    {
+      "index": 74,
+      "name": "jvs075",
+      "averagePitch": 50.5
+    },
+    {
+      "index": 75,
+      "name": "jvs076",
+      "averagePitch": 49.625
+    },
+    {
+      "index": 76,
+      "name": "jvs077",
+      "averagePitch": 50.875
+    },
+    {
+      "index": 77,
+      "name": "jvs078",
+      "averagePitch": 45.125
+    },
+    {
+      "index": 78,
+      "name": "jvs079",
+      "averagePitch": 48.5
+    },
+    {
+      "index": 79,
+      "name": "jvs080",
+      "averagePitch": 50.875
+    },
+    {
+      "index": 80,
+      "name": "jvs081",
+      "averagePitch": 48.25
+    },
+    {
+      "index": 81,
+      "name": "jvs082",
+      "averagePitch": 56.875
+    },
+    {
+      "index": 82,
+      "name": "jvs083",
+      "averagePitch": 59.0
+    },
+    {
+      "index": 83,
+      "name": "jvs084",
+      "averagePitch": 56.875
+    },
+    {
+      "index": 84,
+      "name": "jvs085",
+      "averagePitch": 58.5
+    },
+    {
+      "index": 85,
+      "name": "jvs086",
+      "averagePitch": 48.125
+    },
+    {
+      "index": 86,
+      "name": "jvs087",
+      "averagePitch": 50.625
+    },
+    {
+      "index": 87,
+      "name": "jvs088",
+      "averagePitch": 47.875
+    },
+    {
+      "index": 88,
+      "name": "jvs089",
+      "averagePitch": 46.875
+    },
+    {
+      "index": 89,
+      "name": "jvs090",
+      "averagePitch": 60.25
+    },
+    {
+      "index": 90,
+      "name": "jvs091",
+      "averagePitch": 56.625
+    },
+    {
+      "index": 91,
+      "name": "jvs092",
+      "averagePitch": 55.625
+    },
+    {
+      "index": 92,
+      "name": "jvs093",
+      "averagePitch": 60.375
+    },
+    {
+      "index": 93,
+      "name": "jvs094",
+      "averagePitch": 56.875
+    },
+    {
+      "index": 94,
+      "name": "jvs095",
+      "averagePitch": 57.375
+    },
+    {
+      "index": 95,
+      "name": "jvs096",
+      "averagePitch": 58.75
+    },
+    {
+      "index": 96,
+      "name": "jvs097",
+      "averagePitch": 51.875
+    },
+    {
+      "index": 97,
+      "name": "jvs098",
+      "averagePitch": 53.375
+    },
+    {
+      "index": 98,
+      "name": "jvs099",
+      "averagePitch": 51.25
+    },
+    {
+      "index": 99,
+      "name": "jvs100",
+      "averagePitch": 47.25
+    }
+  ],
+  "loadSeconds": 10.303,
+  "dropped": {
+    "samples": 545280,
+    "percent": 90.66
+  },
+  "fedSeconds": 1.17,
+  "wallSeconds": 0.485,
+  "rtf": 0.415,
+  "outputSeconds": 1.17,
+  "firstAudioSeconds": 0.014,
+  "degraded": null
+}

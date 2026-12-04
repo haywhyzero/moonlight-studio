@@ -1,8 +1,7 @@
 """
-Convenience wrapper: runs all three engine weight-download scripts in
-sequence. Each one is also runnable standalone if you only want one
-engine — see the individual scripts for what each actually fetches and
-from where.
+Convenience wrapper: runs the model and base-weight download scripts in
+sequence. Each one is also runnable standalone — see the individual
+scripts for what each actually fetches and from where.
 
 Usage:
     pip install -r python/requirements/download.txt

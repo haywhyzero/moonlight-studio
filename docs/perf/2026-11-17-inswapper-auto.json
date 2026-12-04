@@ -1,0 +1,164 @@
+{
+  "date": "2026-11-17",
+  "kind": "engine-bench",
+  "label": "inswapper-auto-640x360",
+  "machine": {
+    "cpu": "Intel(R) Core(TM) m7-6Y75 CPU @ 1.20GHz",
+    "cores": 4,
+    "ram_gb": 7.88,
+    "os": "Windows-10-10.0.19045-SP0"
+  },
+  "runtime": {
+    "python": "3.10.11",
+    "onnxruntime": "1.23.0",
+    "onnxruntime_available": [
+      "DmlExecutionProvider",
+      "CPUExecutionProvider"
+    ],
+    "opencv": "5.0.0",
+    "numpy": "1.26.4",
+    "psutil": "7.2.2",
+    "provider_env": "auto",
+    "model_provider_env": {}
+  },
+  "args": {
+    "engine": "inswapper",
+    "frames": 20,
+    "warmup": 2,
+    "provider": "auto",
+    "model_providers": {},
+    "resolution": "640x360"
+  },
+  "measurements": {
+    "engine": "inswapper",
+    "input": {
+      "identity": {
+        "path": "C:/Users/Hp/Desktop/gitRepos/moonlight-studio/testPic.png",
+        "width": 288,
+        "height": 288,
+        "sha256": "51824bcb9b0910a9fc2562475269bbf3c8d6180c6b73b0701a03418021f70a33"
+      },
+      "driving": {
+        "path": "C:/Users/Hp/Desktop/gitRepos/moonlight-studio/testPic2.png",
+        "width": 498,
+        "height": 501,
+        "sha256": "6d6d0c699c656802341d8461879d20f0412c35d15575af178f86167d46c7ca2e"
+      },
+      "driving_used_width": 640,
+      "driving_used_height": 360
+    },
+    "cold": {
+      "create_runtime_s": 212.01,
+      "prepare_identity_s": 112.0,
+      "first_frame_s": 10.93,
+      "first_frame_stages": {
+        "detect": 0.45984900000621565,
+        "swap": 10.265279499988537,
+        "encode_png": 0.12432220001937822,
+        "encode_bgra": 0.026979000016581267,
+        "decode_png": 0.051743100018939,
+        "total": 10.752107500011334,
+        "analysis.detection": 0.3701615000027232,
+        "analysis.landmark_2d_106": 0.04076589999021962,
+        "swap.inference": 9.585214699996868,
+        "png_bytes": 206767,
+        "bgra_bytes": 921600
+      }
+    },
+    "sessions": {
+      "analysis.landmark_2d_106": [
+        "DmlExecutionProvider",
+        "CPUExecutionProvider"
+      ],
+      "analysis.detection": [
+        "DmlExecutionProvider",
+        "CPUExecutionProvider"
+      ],
+      "swap.inference": [
+        "DmlExecutionProvider",
+        "CPUExecutionProvider"
+      ]
+    },
+    "frames": 20,
+    "warmup_frames": 2,
+    "peak_rss_mb": 265.4,
+    "measurements": {
+      "detect": {
+        "count": 20,
+        "p50_ms": 732.47,
+        "p95_ms": 1674.45,
+        "min_ms": 380.86,
+        "max_ms": 1980.48,
+        "mean_ms": 920.53
+      },
+      "swap": {
+        "count": 20,
+        "p50_ms": 9415.62,
+        "p95_ms": 13161.07,
+        "min_ms": 8966.27,
+        "max_ms": 14514.04,
+        "mean_ms": 10369.48
+      },
+      "swap.inference": {
+        "count": 20,
+        "p50_ms": 8906.5,
+        "p95_ms": 12149.79,
+        "min_ms": 8559.89,
+        "max_ms": 12509.62,
+        "mean_ms": 9518.82
+      },
+      "analysis.detection": {
+        "count": 20,
+        "p50_ms": 693.19,
+        "p95_ms": 1417.75,
+        "min_ms": 332.25,
+        "max_ms": 1905.71,
+        "mean_ms": 809.16
+      },
+      "analysis.landmark_2d_106": {
+        "count": 20,
+        "p50_ms": 30.73,
+        "p95_ms": 105.35,
+        "min_ms": 18.17,
+        "max_ms": 181.15,
+        "mean_ms": 47.02
+      },
+      "encode_png": {
+        "count": 20,
+        "p50_ms": 129.25,
+        "p95_ms": 288.83,
+        "min_ms": 63.69,
+        "max_ms": 374.68,
+        "mean_ms": 160.51
+      },
+      "encode_bgra": {
+        "count": 20,
+        "p50_ms": 37.45,
+        "p95_ms": 147.03,
+        "min_ms": 14.29,
+        "max_ms": 209.96,
+        "mean_ms": 54.97
+      },
+      "decode_png": {
+        "count": 20,
+        "p50_ms": 50.91,
+        "p95_ms": 161.11,
+        "min_ms": 23.82,
+        "max_ms": 178.73,
+        "mean_ms": 68.73
+      },
+      "total": {
+        "count": 20,
+        "p50_ms": 10473.97,
+        "p95_ms": 14475.77,
+        "min_ms": 9573.55,
+        "max_ms": 15484.93,
+        "mean_ms": 11344.99
+      }
+    },
+    "payload_bytes": {
+      "png": 206767,
+      "bgra": 921600
+    }
+  }
+}

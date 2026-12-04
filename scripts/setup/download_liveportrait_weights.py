@@ -26,6 +26,13 @@ DEST = os.path.join(
     os.path.dirname(__file__), "..", "..",
     "python", "workers", "liveportrait_worker", "liveportrait", "pretrained_weights",
 )
+REQUIRED_WEIGHTS = (
+    "liveportrait/base_models/appearance_feature_extractor.pth",
+    "liveportrait/base_models/motion_extractor.pth",
+    "liveportrait/base_models/spade_generator.pth",
+    "liveportrait/base_models/warping_module.pth",
+    "liveportrait/retargeting_models/stitching_retargeting_module.pth",
+)
 
 
 def main():
@@ -41,6 +48,16 @@ def main():
         # README.md/docs aren't needed at runtime; skip them to save time.
         ignore_patterns=["README.md", "docs/*", "*.git*"],
     )
+    missing = [
+        path for path in REQUIRED_WEIGHTS
+        if not os.path.isfile(os.path.join(dest, path))
+        or os.path.getsize(os.path.join(dest, path)) == 0
+    ]
+    if missing:
+        raise RuntimeError(
+            "Download finished without all required LivePortrait weights: "
+            + ", ".join(missing)
+        )
     print("Done. Weights are in:", dest)
 
 

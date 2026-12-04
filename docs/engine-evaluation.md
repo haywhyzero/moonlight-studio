@@ -5,48 +5,36 @@ checked, not recalled from memory) — see each vendored engine directory
 for the exact source. Re-check upstream before relying on any of this
 long after this doc was written; repos change.
 
-## RVC — Retrieval-based Voice Conversion (RVC-Project/Retrieval-based-Voice-Conversion-WebUI)
-- **License**: MIT. Vendored at
-  `python/workers/voice_clone_worker/rvc/` (LICENSE included) — the
-  real-time inference subset only (`infer/rtrvc.py` + its direct
-  dependencies), not RVC's WebUI or training tools.
-- **Weights**: `scripts/setup/download_rvc_base_models.py` fetches the
-  shared HuBERT + RMVPE feature-extraction models (from Hugging Face,
-  `lj1995/VoiceConversionWebUI`) every conversion needs regardless of
-  target voice. A per-voice `.pth`/`.index` model is a SEPARATE thing —
-  see "What a voice actually is" below.
-- **What a voice actually is — this is the important part**: RVC has no
-  code path that turns one raw audio sample into a usable voice model.
-  `RVC(...)` loads an already-TRAINED `.pth` file. Getting one means
-  either using an existing trained model (yours from a previous run, or
-  a community one) or running RVC's own training pipeline against
-  several minutes of clean audio — a real, non-instant GPU job. The
-  Effects panel's Voice Model picker expects an already-trained
-  `.pth`/optional `.index` pair; there's no "record 10 seconds and go
-  live" button because that isn't a real capability of this technology.
-- **Real API shape**: better than LivePortrait/MuseTalk here —
-  `infer/rtrvc.py`'s `RVC` class is a purpose-built real-time streaming
-  API (`.infer()` per audio chunk), not a batch/file pipeline. But the
-  reference client (`realtime_gui.py`) wraps that call in ~150 lines of
-  stateful SOLA (cross-correlation-based crossfade) buffer management to
-  avoid audible clicks where consecutive converted chunks join. That
-  logic was deliberately NOT blind-ported here: it's GPU-tensor-heavy and
-  only verifiable by actually running and listening to output, which
-  this sandbox cannot do. `VoiceCloneEngine`/the worker load the model
-  for real (verifiable by reading — it's just object construction) and
-  raise a specific, named error for the missing buffering loop rather
-  than guessing at DSP correctness that could produce bad-sounding audio
-  while appearing to "work."
-- **GPU**: strongly recommended for real-time use; CPU works but expect
-  higher latency.
+## Seed-VC — candidate reference-voice conversion engine
+- Seed-VC is a research candidate only; no model, weights, inference code,
+  or UI flow is currently integrated.
+- The upstream repository is archived and GPL-3.0. Review code and weight
+  licenses independently before adopting or distributing either.
+- Upstream describes a 25M-parameter conversion network as "tiny", but the
+  complete pipeline also loads a 300M-parameter XLS-R speech encoder and a
+  vocoder. The tiny conversion checkpoint is 142 MB; the XLS-R checkpoint
+  alone is about 1.27 GB, before dependencies and the other model files.
+- The upstream inference code selects CUDA, then Apple MPS, then CPU. It does
+  not use ONNX Runtime DirectML. The real-time GUI also calls CUDA events on
+  its non-MPS path, so its CPU fallback needs a code fix before it can even
+  be benchmarked there.
+- Upstream strongly recommends a GPU for real-time conversion. Its published
+  tiny-model result is on an RTX 3060 laptop (about 150 ms inference per
+  180 ms block and 430 ms reported latency); it provides no CPU/Intel HD
+  Graphics 515 result.
+- Keep this an explicit reference-audio feature, separate from the default
+  in-process DSP effects. Benchmark and validate memory use, latency, and
+  audio quality on target hardware before claiming live conversion. The
+  isolated CPU benchmark has not completed: installing the remaining
+  dependencies stalled while fetching a 46.2 MB SciPy wheel, and the download
+  remained at 0 bytes. No Seed-VC weights were downloaded and no inference
+  benchmark ran.
 
 ## Downloading weights (automated)
 
-`scripts/setup/download_<engine>_weights.py` automates the exact
-download steps each upstream repo's own README/scripts specify —
-`huggingface_hub`/`gdown` calls, not this sandbox trying to fetch
-anything itself. Run them from your own machine, where huggingface.co
-and Google Drive are ordinary reachable websites:
+`scripts/setup/download_<engine>_weights.py` automates the model downloads.
+Run them where Hugging Face, Google Drive, and the OpenAI Whisper host are
+reachable:
 
 ```
 pip install -r python/requirements/download.txt
@@ -55,38 +43,51 @@ python scripts/setup/download_all_weights.py
 
 or run one engine's script individually. Each script's docstring states
 exactly which upstream repo/file it pulls from and what to do if a host
-is unreachable from your network (a mirror env var for Hugging Face,
-manual fallback for the one Google Drive file Wav2Lip needs).
-
-This sandbox could not run these itself and verify the downloads
-complete — huggingface.co/drive.google.com aren't on its network
-allow-list — so treat your first real run of these scripts as the actual
-first test of them, same caveat as the inference-loop code in
-docs/engines.md.
+is unreachable. The scripts validate downloaded files; the MuseTalk setup
+also verifies the official Whisper tiny checkpoint's SHA-256. These checks
+do not validate model loading or inference.
 
 ## LivePortrait (KwaiVGI/LivePortrait)
 - **License**: MIT. Vendored in full at
   `python/workers/liveportrait_worker/liveportrait/` (LICENSE included).
-- **Weights**: NOT bundled, but `scripts/setup/download_liveportrait_weights.py`
-  automates fetching them from Hugging Face (`KwaiVGI/LivePortrait`) —
-  this sandbox's network policy only allows GitHub, so the script itself
-  was written and vetted here but needs to actually run on your machine.
-- **Real API shape**: `LivePortraitPipeline.execute()` (in
-  `src/live_portrait_pipeline.py`) is a batch/CLI pipeline — source image
-  path + driving *video file* path in, output video file out. It is
-  **not** a native "process one live frame" API. See
-  `liveportrait_worker/main.py`'s docstring for the two ways to bridge
-  that gap and which one is actually implemented (the slower one; the
-  fast one needs a GPU to write/verify).
-- **GPU**: strongly recommended; requirements pin `onnxruntime-gpu`.
+- **Weights**: the five required `.pth` checkpoints and five exported ONNX
+  graphs are present. `DEPENDENCIES.txt` records file sizes and the export,
+  parity, and runtime smoke-test status. Presence alone is not a performance
+  guarantee.
+- **Real API shape**: upstream `LivePortraitPipeline.execute()` is a
+  batch/CLI pipeline, not a native live-frame API. The worker now has a
+  persistent ONNX frame adapter that caches the avatar's appearance feature
+  and motion state, animates only the aligned character crop, and pastes that
+  crop back onto the unchanged avatar image/background.
+- **Runtime**: the vendored architecture still uses PyTorch for model
+  construction/export. `scripts/setup/export_liveportrait_onnx.py` exports
+  the five local `.pth` checkpoints and checks each graph with ONNX plus a
+  CPU Runtime comparison. PyTorch is confined to the separate, CPU-only
+  Python 3.10 export environment; the app `.venv` remains ONNX Runtime only.
+- **DirectML test**: the core ONNX graphs and landmark model have been run
+  with ONNX Runtime on the current Intel HD Graphics 515 machine. The bundled
+  InsightFace RetinaFace detector encounters a DirectML `Reshape_223` error
+  and retries on CPU. Some core graphs use both DirectML and CPU nodes.
+- **Animation status**: the persistent ONNX frame adapter and exported graphs
+  are implemented. Recorded end-to-end smoke tests produced pose-driven
+  output while preserving pixels outside the paste-back mask. The M3
+  benchmark measured **51.8 s p50 per 288×288 frame** with the `auto`
+  (DirectML) provider and 42.6 s–114.7 s per stage on CPU, against **84.9 s**
+  to prepare. Earlier worker-level runs measured 50.4/47.4 s per frame; the
+  621/95/198 s figures were cold, pre-export runs. This demonstrates portrait
+  reenactment output, not identity face swapping or usable real-time
+  performance. Keep the engine experimental and do not select it as a
+  production real-time default. See
+  `docs/perf/2026-11-17-liveportrait-auto.json` and
+  `docs/perf/2026-11-16-hd515.json`.
 
 ## MuseTalk (TMElyralab/MuseTalk)
 - **License**: MIT. Vendored at
   `python/workers/musetalk_worker/musetalk/` (LICENSE included).
-- **Weights**: NOT bundled, but `scripts/setup/download_musetalk_weights.py`
-  reproduces the upstream repo's own `download_weights.bat`/`.sh` exactly
-  (same Hugging Face repos, same Google Drive file for face-parse-bisent)
-  as a single cross-platform Python script.
+- **Weights**: the expected model files are not present in the current
+  worktree. `scripts/setup/download_musetalk_weights.py` fetches the
+  Hugging Face models, face-parse-bisent from Google Drive, and the OpenAI
+  Whisper tiny checkpoint.
 - **Real-time claim**: the upstream repo does document a real-time mode,
   unlike LivePortrait — but its published fps benchmark is on an NVIDIA
   V100. Treat "real-time" as GPU-class hardware, not a low-end-CPU claim.
@@ -101,12 +102,11 @@ docs/engines.md.
   purposes," with commercial use requiring direct contact with the
   authors. If Moonlight Studio's stream is ever monetized, revisit
   whether that counts as commercial use of this specific component.
-- **Weights**: NOT bundled, but `scripts/setup/download_wav2lip_weights.py`
-  fetches the exact `wav2lip_gan.pth` file the upstream README links on
-  Google Drive, by its real file ID. Face-detection (s3fd) weights need
-  no separate step — `face_detection/`'s own code fetches those via
-  torch's model cache on first use, which is upstream's design, not
-  something skipped here.
+- **Weights**: `wav2lip_gan.pth` is present in the current worktree;
+  `scripts/setup/download_wav2lip_weights.py` fetches the exact file linked
+  by the upstream README on Google Drive. The S3FD face-detection checkpoint
+  is also present in the local Torch cache; upstream code downloads it there
+  on first use.
 - **Real API shape**: better than LivePortrait/MuseTalk here —
   `inference.py`'s `load_model()` function and the `Wav2Lip` class
   (`models/wav2lip.py`) are plain, reusable, not CLI-locked. The worker
@@ -120,9 +120,13 @@ docs/engines.md.
   these exact pins install cleanly.
 
 ## MediaPipe
-- Used for the eventual real `MotionTracker`. Runs on CPU, unlike the
-  three engines above — this is why it stays the default motion-tracking
-  candidate even on low-end hardware.
+- Installed in the current .venv. The development motion tracker currently
+  uses ONNX face detection and landmark inference. On Intel HD Graphics 515,
+  detector inference falls back to CPU on the first request (about 12.8 s for
+  a 640×360 frame, measured once); steady-state tracking is about 0.4 s per
+  frame. The tracker now runs that first inference during startup warm-up
+  instead of on a live frame. Real-face landmark accuracy is covered only by
+  the worker's unit tests and still needs a visual check on the live camera.
 
 ## What "vendored" means here, precisely
 Each engine's actual inference source code (not demo assets, not
@@ -134,12 +138,8 @@ the version this project actually installs from, with notes on what to
 install manually first (GPU-matched torch builds).
 
 ## What is not done, and why
-Downloading pretrained weights: blocked by this sandbox's network policy
-(GitHub only) — a real, checkable constraint, not a shortcut. Writing and
-verifying real-time inference glue code against those weights: requires
-a GPU this sandbox doesn't have. Both are explicitly your next steps, not
-silently skipped. For RVC specifically, there's a third thing that's on
-you regardless of GPU access: actually training or obtaining a `.pth`
-voice model in the first place — that's a real RVC workflow (or a
-community-shared model), not something this app can generate from a
-sample.
+Model availability varies by engine: LivePortrait and Wav2Lip files are
+present locally, while MuseTalk assets are not. PyTorch is absent from the
+app `.venv`; LivePortrait export uses a separate environment. Streaming
+inference remains incomplete for MuseTalk and Wav2Lip. Seed-VC remains a
+research candidate with no app integration or target-hardware benchmark.

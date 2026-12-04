@@ -1,0 +1,37 @@
+{
+  "date": "2026-11-17",
+  "kind": "transport-ab",
+  "note": "Protocol v1 (PNG + base64 JSON) vs v2 (binary framing, raw BGRA) measured with synthetic frames. These are codec costs only; full engine round-trip numbers are in 2026-11-16-hd515.json and will be re-measured after M3.",
+  "machine": {
+    "cpu": "Intel Core m7-6Y75 @ 1.20GHz",
+    "cores": 2,
+    "logical_processors": 4,
+    "gpu": "Intel HD Graphics 515",
+    "ram_gb": 7.88,
+    "os": "Windows 10 Pro 22H2 (10.0.19045)"
+  },
+  "runtime": {
+    "dart": "3.12.2",
+    "flutter": "3.38.0",
+    "python": "3.10.11",
+    "opencv": "5.0.0",
+    "numpy": "1.26.4"
+  },
+  "method": {
+    "frames": 20,
+    "warmup": 3,
+    "resolution": "640x360 BGRA",
+    "dart": "tool-level script: FrameCodec.toPngBytes + base64Encode versus BinaryFrameCodec.encode; Stopwatch wall time",
+    "python": "scripts: cv2.imdecode(PNG) versus protocol.frames.bgra_to_bgr(ascontiguousarray); perf_counter",
+    "caveat": "The synthetic frame is random noise, so PNG is 692,846 B (real camera frames measured ~220 KB). Absolute PNG times are therefore an upper bound; the relative cost is the point."
+  },
+  "dart_encode": {
+    "v1_png_plus_base64_ms": {"p50": 214.19, "p95": 280.66},
+    "v2_binary_frame_ms": {"p50": 1.30, "p95": 11.30}
+  },
+  "python_decode": {
+    "v1_png_decode_ms": {"p50": 8.22, "p95": 15.99, "payload_bytes": 692846},
+    "v2_bgra_copy_ms": {"p50": 8.33, "p95": 12.74, "payload_bytes": 921600}
+  },
+  "conclusion": "v2 removes a ~214 ms p50 pure-Dart PNG encode from the UI isolate per 640x360 frame and avoids PNG encode/decode on worker results. Python-side decode cost is unchanged, so the win is UI responsiveness and worker reply latency, not model time."
+}

@@ -1,0 +1,55 @@
+{
+  "timestamp": "2026-11-27T06:49:16",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 78 Stepping 3, GenuineIntel",
+  "python": "3.10.11",
+  "worker_python": "C:\\Users\\Hp\\Desktop\\gitRepos\\moonlight-studio\\.venv\\Scripts\\python.exe",
+  "vst": "C:\\models\\Beatrice\\vst\\beatrice_2.0.0-rc.3\\beatrice_2.0.0-rc.3.vst3",
+  "model": "C:\\models\\Beatrice\\model_1\\beatrice_2.0.0-rc.0_official_model_1\\beatrice_2.0.0-rc.0_official_model_1.toml",
+  "voice": 3,
+  "sourcePitch": 52.0,
+  "formantShift": 0.0,
+  "pitchOffset": 0.0,
+  "outputGainDb": 0.0,
+  "captureRate": 48000,
+  "blockMs": 10,
+  "sourceSeconds": 12.53,
+  "speed": 1.0,
+  "workerStartupSeconds": 1.286,
+  "latencySamples": 1728,
+  "pitchShift": -1.125,
+  "voices": [
+    {
+      "index": 0,
+      "name": "\u3064\u304f\u3088\u307f\u3061\u3083\u3093 (UTAU)",
+      "averagePitch": 65.625
+    },
+    {
+      "index": 1,
+      "name": "\u3064\u304f\u3088\u307f\u3061\u3083\u3093 (\u30b3\u30fc\u30d1\u30b9)",
+      "averagePitch": 63.5
+    },
+    {
+      "index": 2,
+      "name": "\u523b\u9cf4\u6642\u96e8",
+      "averagePitch": 54.0
+    },
+    {
+      "index": 3,
+      "name": "OLUNE",
+      "averagePitch": 50.875
+    }
+  ],
+  "loadSeconds": 12.971,
+  "dropped": {
+    "samples": 0,
+    "percent": 0.0
+  },
+  "fedSeconds": 12.53,
+  "wallSeconds": 12.546,
+  "rtf": 1.001,
+  "outputSeconds": 12.53,
+  "firstAudioSeconds": 0.012,
+  "degraded": null
+}

@@ -18,6 +18,13 @@ Example: you find a better open-source lip-sync model six months from now.
 7. The Settings > AI dropdown and the Studio's Effects panel pick it up
    automatically from `EngineRegistry.lipSyncEngines` — no UI code changes
    needed.
+8. For a voice engine, declare honest `VoiceEngineCapabilities`
+   (`modelKind`, CPU/GPU expectations, reference requirement). If it has local
+   prerequisites (checkout, interpreter, model files), also implement
+   `VoiceEngineProbe` so the UI can report availability without starting the
+   worker. `VoiceEngineManager` already enforces one-active-engine and
+   passthrough fallback, so do not add selection or fallback logic to the
+   engine itself.
 
 You should **not** need to touch: `StudioSession`, the Studio UI shell,
 the camera/audio pipeline, the compositor, or either virtual-device

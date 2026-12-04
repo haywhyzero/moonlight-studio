@@ -20,6 +20,7 @@ Usage:
     python scripts/setup/download_musetalk_weights.py
 """
 
+import hashlib
 import os
 import sys
 
@@ -30,10 +31,15 @@ MODELS_ROOT = os.path.abspath(os.path.join(
     os.path.dirname(__file__), "..", "..",
     "python", "workers", "musetalk_worker", "musetalk", "models",
 ))
+WHISPER_TINY_URL = (
+    "https://openaipublic.azureedge.net/main/whisper/models/"
+    "65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9/tiny.pt"
+)
+WHISPER_TINY_SHA256 = "65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9"
 
 
-def hf(repo_id, subdir, allow_patterns=None):
-    dest = os.path.join(MODELS_ROOT, subdir)
+def hf(repo_id, subdir=None, allow_patterns=None):
+    dest = os.path.join(MODELS_ROOT, subdir) if subdir else MODELS_ROOT
     os.makedirs(dest, exist_ok=True)
     print(f"Downloading {repo_id} -> {dest} ...")
     snapshot_download(
@@ -42,6 +48,16 @@ def hf(repo_id, subdir, allow_patterns=None):
         local_dir_use_symlinks=False,
         allow_patterns=allow_patterns,
     )
+    if allow_patterns:
+        missing = [
+            pattern for pattern in allow_patterns
+            if not os.path.isfile(os.path.join(dest, pattern))
+        ]
+        if missing:
+            raise RuntimeError(
+                f"Download from {repo_id} completed without expected files: "
+                + ", ".join(missing)
+            )
 
 
 def download_face_parse_bisent():
@@ -56,7 +72,13 @@ def download_face_parse_bisent():
 
     ckpt_path = os.path.join(dest, "79999_iter.pth")
     print(f"Downloading face-parse-bisent checkpoint -> {ckpt_path} ...")
-    gdown.download(id="154JgKpzCPW82qINcVieuPH3fZ2e0P812", output=ckpt_path, quiet=False)
+    downloaded = gdown.download(
+        id="154JgKpzCPW82qINcVieuPH3fZ2e0P812",
+        output=ckpt_path,
+        quiet=False,
+    )
+    if not downloaded or not os.path.isfile(ckpt_path) or os.path.getsize(ckpt_path) == 0:
+        raise RuntimeError(f"Google Drive did not produce the checkpoint: {ckpt_path}")
 
     resnet_path = os.path.join(dest, "resnet18-5c106cde.pth")
     print(f"Downloading resnet18 backbone -> {resnet_path} ...")
@@ -65,6 +87,34 @@ def download_face_parse_bisent():
     with open(resnet_path, "wb") as f:
         for chunk in resp.iter_content(chunk_size=1 << 20):
             f.write(chunk)
+    if os.path.getsize(resnet_path) == 0:
+        raise RuntimeError(f"PyTorch did not produce the ResNet checkpoint: {resnet_path}")
+
+
+def download_whisper_tiny():
+    dest = os.path.join(MODELS_ROOT, "whisper")
+    os.makedirs(dest, exist_ok=True)
+    target_path = os.path.join(dest, "tiny.pt")
+    partial_path = target_path + ".part"
+    print(f"Downloading OpenAI Whisper tiny checkpoint -> {target_path} ...")
+
+    complete = False
+    try:
+        digest = hashlib.sha256()
+        response = requests.get(WHISPER_TINY_URL, stream=True, timeout=(15, 120))
+        response.raise_for_status()
+        with open(partial_path, "wb") as checkpoint:
+            for chunk in response.iter_content(chunk_size=1 << 20):
+                if chunk:
+                    digest.update(chunk)
+                    checkpoint.write(chunk)
+        if digest.hexdigest() != WHISPER_TINY_SHA256:
+            raise RuntimeError("Whisper tiny checkpoint SHA-256 verification failed")
+        os.replace(partial_path, target_path)
+        complete = True
+    finally:
+        if not complete and os.path.exists(partial_path):
+            os.remove(partial_path)
 
 
 def main():
@@ -73,10 +123,11 @@ def main():
     # MuseTalk's own script fetches v1.0 and v1.5 checkpoints from the same
     # repo into two different local subfolders via separate allow_patterns
     # calls — mirrored here rather than pulling the whole repo twice.
-    hf("TMElyralab/MuseTalk", "musetalk", allow_patterns=["musetalk/musetalk.json", "musetalk/pytorch_model.bin"])
-    hf("TMElyralab/MuseTalk", "musetalkV15", allow_patterns=["musetalkV15/musetalk.json", "musetalkV15/unet.pth"])
-    hf("stabilityai/sd-vae-ft-mse", "sd-vae", allow_patterns=["config.json", "diffusion_pytorch_model.bin"])
+    hf("TMElyralab/MuseTalk", allow_patterns=["musetalk/musetalk.json", "musetalk/pytorch_model.bin"])
+    hf("TMElyralab/MuseTalk", allow_patterns=["musetalkV15/musetalk.json", "musetalkV15/unet.pth"])
+    hf("stabilityai/sd-vae-ft-mse", "sd-vae-ft-mse", allow_patterns=["config.json", "diffusion_pytorch_model.bin"])
     hf("openai/whisper-tiny", "whisper", allow_patterns=["config.json", "pytorch_model.bin", "preprocessor_config.json"])
+    download_whisper_tiny()
     hf("yzd-v/DWPose", "dwpose", allow_patterns=["dw-ll_ucoco_384.pth"])
     hf("ByteDance/LatentSync", "syncnet", allow_patterns=["latentsync_syncnet.pt"])
     download_face_parse_bisent()

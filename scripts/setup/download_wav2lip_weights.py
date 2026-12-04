@@ -42,7 +42,9 @@ def main():
     os.makedirs(DEST, exist_ok=True)
     out_path = os.path.join(DEST, "wav2lip_gan.pth")
     print(f"Downloading Wav2Lip+GAN checkpoint -> {out_path} ...")
-    gdown.download(id=GDRIVE_FILE_ID, output=out_path, quiet=False)
+    downloaded = gdown.download(id=GDRIVE_FILE_ID, output=out_path, quiet=False)
+    if not downloaded or not os.path.isfile(out_path) or os.path.getsize(out_path) == 0:
+        raise RuntimeError(f"Google Drive did not produce the Wav2Lip checkpoint: {out_path}")
     print("Done.")
     print(
         "Note: face-detection (s3fd) weights download automatically on "

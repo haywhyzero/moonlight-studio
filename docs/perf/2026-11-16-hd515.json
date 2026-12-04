@@ -1,0 +1,59 @@
+{
+  "date": "2026-11-16",
+  "kind": "baseline",
+  "note": "Pre-optimization numbers measured before the M1/M2 changes. Do not compare across machines without rerunning scripts/bench.",
+  "machine": {
+    "cpu": "Intel Core m7-6Y75 @ 1.20GHz",
+    "cores": 2,
+    "logical_processors": 4,
+    "gpu": "Intel HD Graphics 515",
+    "ram_gb": 7.88,
+    "os": "Windows 10 Pro 22H2 (10.0.19045)"
+  },
+  "runtime": {
+    "python": "3.10.11",
+    "onnxruntime": "1.23.0",
+    "onnxruntime_providers": ["DmlExecutionProvider", "CPUExecutionProvider"],
+    "opencv": "5.0.0",
+    "numpy": "1.26.4"
+  },
+  "measurements": {
+    "motion_worker": {
+      "analyzer_create_s": [24.5, 5.8],
+      "first_track_640x360_s": 12.8,
+      "steady_track_640x360_s": 0.4,
+      "first_track_498x501_cold_s": 54.4,
+      "landmarks": 106,
+      "confidence": 0.716
+    },
+    "inswapper": {
+      "runtime_create_s": [60.3, 50.6],
+      "prepare_identity_s": [53.8, 86.7],
+      "swap_samples_s": [13.55, 13.71, 13.23, 13.73, 13.68, 13.06, 13.93, 13.33],
+      "swap_p50_s": 13.68,
+      "swap_min_s": 13.06,
+      "swap_max_s": 13.93,
+      "input_png_640x360_bytes": 220518,
+      "output_png_bytes": 206174
+    },
+    "liveportrait": {
+      "adapter_create_s": 90.8,
+      "prepare_s": [29.6, 84.9],
+      "frame_s": [61.0, 50.4, 47.4],
+      "worker_prepare_over_websocket_s": 84.9,
+      "worker_frame_over_websocket_s": [50.4, 47.4],
+      "output_png_bytes": 110539
+    },
+    "directml_detector_fallback": {
+      "model": "det_10g.onnx (insightface buffalo_l)",
+      "error": "Reshape_223, 80070057 The parameter is incorrect",
+      "behavior": "one-time per process; CPU session rebuilt; inference then succeeds"
+    }
+  },
+  "artifacts": [
+    "artifacts/probes/faceswap_probe_out.png",
+    "artifacts/probes/lp_probe_out.png",
+    "artifacts/probes/lp_ws_out_0.png",
+    "artifacts/probes/lp_ws_out_1.png"
+  ]
+}
