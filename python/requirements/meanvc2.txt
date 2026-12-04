@@ -1,0 +1,34 @@
+# Worker-side dependencies for the MeanVC2 voice engine.
+#
+# MeanVC2 is NOT bundled with Moonlight Studio. Install your own checkout and
+# use its own environment. Torch wheels for Windows/CPU are large, so keep this
+# separate from the app and from the Seed-VC environment.
+#
+#   git clone https://github.com/ASLP-lab/MeanVC2
+#   cd MeanVC2
+#   python -m venv .venv
+#   .venv\Scripts\activate
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements.txt              # upstream, authoritative
+#   pip install -r <moonlight>\python\requirements\base.txt   # websockets, numpy
+#   pip install soxr
+#   python initialization.py --task train_40ms   # downloads the model assets
+#
+# Then set the checkout folder and this interpreter in Voice Studio ->
+# MeanVC2 runtime. Conversion is CPU-only by design.
+#
+# The checkout's `requirements.txt` is the authoritative list. The entries
+# below are the modules the worker imports plus the streaming resampler the
+# worker adds; install them if an upstream pin is missing on Windows.
+torch>=2.1
+torchaudio>=2.1
+numpy
+einops
+x-transformers
+safetensors
+s3prl
+soundfile
+sounddevice
+librosa>=0.10
+soxr>=0.3
+websockets>=12.0

@@ -1,0 +1,22 @@
+# Worker-side dependencies for the Beatrice 2 voice engine.
+#
+# Beatrice 2 is NOT bundled with Moonlight Studio. Install the official VST3
+# bundle and a model pack yourself, then point Voice Studio at them:
+#
+#   https://prj-beatrice.com/                         (VST3 and model packs)
+#
+# The worker hosts the official VST3 through `pedalboard`; it does not ship a
+# separate inference graph. Use the same Python interpreter you select in
+# Voice Studio -> Beatrice runtime.
+#
+#   python -m venv .venv-beatrice
+#   .venv-beatrice\Scripts\activate
+#   pip install -r <moonlight>\python\requirements\beatrice.txt
+#
+# The official VST3 is a bundle folder. The loadable binary on Windows is
+# `Contents/x86_64-win/*.vst3`; Voice Studio accepts either the bundle or the
+# binary and resolves it. Model packs are the `beatrice_paraphernalia_*.toml`
+# file plus its `.bin` siblings.
+pedalboard>=0.9
+numpy
+websockets>=12.0

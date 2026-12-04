@@ -1,2 +1,4 @@
 websockets>=12.0
 numpy
+onnxruntime-directml>=1.23.0; platform_system == "Windows"
+onnxruntime>=1.23.0; platform_system != "Windows"

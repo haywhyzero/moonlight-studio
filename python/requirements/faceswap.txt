@@ -1,0 +1,6 @@
+-r base.txt
+
+numpy==1.26.4
+onnx==1.16.1
+opencv-python==4.10.0.84
+scikit-image==0.24.0

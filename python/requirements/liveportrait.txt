@@ -4,12 +4,10 @@
 # (see that directory's requirements_upstream*.txt for the untouched
 # originals, and LICENSE — MIT).
 #
-# NOT included here: torch/torchvision/torchaudio. LivePortrait's own
-# README pins these to a specific CUDA build
-# (e.g. `pip install torch==2.3.0 torchvision==0.18.0 torchaudio==2.3.0
-# --index-url https://download.pytorch.org/whl/cu118`) that depends on
-# YOUR GPU's CUDA version — install that manually first, matching your
-# driver, before installing the rest of this file.
+# The current app runtime is ONNX Runtime DirectML on Windows with CPU
+# fallback, or ONNX Runtime CPU on other platforms. The upstream PyTorch
+# architecture and .pth checkpoints are not runtime dependencies here;
+# exporting the core models to ONNX remains a separate build step.
 -r base.txt
 
 numpy==1.26.4
@@ -22,7 +20,6 @@ tqdm==4.66.4
 rich==13.7.1
 ffmpeg-python==0.2.0
 onnx==1.16.1
-onnxruntime-gpu==1.18.0
 scikit-image==0.24.0
 albumentations==1.4.10
 matplotlib==3.9.0

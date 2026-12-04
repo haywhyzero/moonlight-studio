@@ -1,0 +1,25 @@
+# Worker-side dependencies for the Seed-VC realtime voice engine.
+#
+# Install these into a SEPARATE environment, not the app's Flutter repo:
+#   python -m venv .venv-seedvc
+#   .venv-seedvc\Scripts\activate
+#   pip install torch --index-url https://download.pytorch.org/whl/cu124
+#   pip install -r python/requirements/seedvc.txt
+#
+# The authoritative list is the Seed-VC checkout's own requirements.txt.
+# This file covers what the Moonlight voice worker imports: model loading,
+# resampling and HF checkpoint download. The upstream GUI also needs
+# FreeSimpleGUI, sounddevice and funasr; the worker does not.
+torch>=2.1
+torchaudio>=2.1
+numpy
+scipy
+librosa>=0.10
+soundfile
+transformers>=4.37
+huggingface_hub
+munch
+einops
+PyYAML
+python-dotenv
+tqdm

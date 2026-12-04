@@ -1,0 +1,9 @@
+# Build-only requirements for exporting the bundled LivePortrait .pth models.
+# Install into a separate Python 3.10 environment; do not install PyTorch into
+# the app's ONNX Runtime environment.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.4.1+cpu
+numpy==1.26.4
+onnx==1.16.1
+onnxruntime==1.23.0
+PyYAML==6.0.2

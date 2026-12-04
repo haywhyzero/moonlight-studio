@@ -1,2 +1,10 @@
 -r base.txt
-mediapipe>=0.10
+
+# The ONNX face tracker loads the vendored InsightFace detector, which needs
+# these at runtime (cv2 for frames, skimage for alignment, onnx for the model
+# helpers). mediapipe was a leftover from the old tracker and is not imported.
+opencv-python>=4.9
+scikit-image>=0.22
+onnx>=1.16
+requests>=2.31
+tqdm>=4.66
