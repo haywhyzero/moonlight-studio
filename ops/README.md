@@ -2,6 +2,15 @@
 
 Everything below lives on the persistent volume (`/root`) that Lium backs up.
 
+## Current restore point
+
+| Field | Value |
+|---|---|
+| Backup ID | `d574092c-f4cb-4b6f-9cde-5c36f11756ec` |
+| Name | `pre-teardown 2026-12-04` |
+| Quality | FULL, 115.6 GB, 251,539 files |
+| Created | 2026-12-04 10:05–10:40 UTC |
+
 ## Rent a working pod
 
 | Requirement | Value |
