@@ -68,6 +68,20 @@ class GatewaySettings:
     max_sessions_per_device: int = 1
     max_message_bytes: int = 8 * 1024 * 1024
 
+    # Pre-auth amplification guard (M11). Every /health and /ws handshake with
+    # a parseable bearer triggers an outbound licensing call; these caps stop
+    # the gateway from being used as a reflector against the authority.
+    preauth_rate_per_minute: int = 30
+    max_concurrent_validates: int = 16
+
+    # Ceilings applied to client "start" commands (M6). Per-plan caps should
+    # come from the licensing authority; until /validate returns them, the
+    # gateway enforces a conservative global cap so a tampered client cannot
+    # request 8K/120fps sessions.
+    max_start_width: int = 1920
+    max_start_height: int = 1080
+    max_start_fps: int = 30
+
     log_level: str = "info"
 
     def validate_for_startup(self) -> None:
@@ -86,6 +100,10 @@ class GatewaySettings:
             raise RuntimeError("Session limits must be at least 1.")
         if self.heartbeat_seconds <= 0:
             raise RuntimeError("JOYAI_GATEWAY_HEARTBEAT_SECONDS must be positive.")
+        if self.preauth_rate_per_minute < 1 or self.max_concurrent_validates < 1:
+            raise RuntimeError("Pre-auth limits must be at least 1.")
+        if min(self.max_start_width, self.max_start_height, self.max_start_fps) < 1:
+            raise RuntimeError("Start ceilings must be at least 1.")
 
 
 def load_settings() -> GatewaySettings:
@@ -107,5 +125,10 @@ def load_settings() -> GatewaySettings:
         max_sessions=max(1, _env_int("MAX_SESSIONS", 8)),
         max_sessions_per_device=max(1, _env_int("MAX_SESSIONS_PER_DEVICE", 1)),
         max_message_bytes=max(1024, _env_int("MAX_MESSAGE_BYTES", 8 * 1024 * 1024)),
+        preauth_rate_per_minute=max(1, _env_int("PREAUTH_RATE_PER_MINUTE", 30)),
+        max_concurrent_validates=max(1, _env_int("MAX_CONCURRENT_VALIDATES", 16)),
+        max_start_width=max(1, _env_int("MAX_START_WIDTH", 1920)),
+        max_start_height=max(1, _env_int("MAX_START_HEIGHT", 1080)),
+        max_start_fps=max(1, _env_int("MAX_START_FPS", 30)),
         log_level=_env("LOG_LEVEL", "info").lower() or "info",
     )

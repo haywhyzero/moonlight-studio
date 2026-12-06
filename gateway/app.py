@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import threading
 import time
@@ -43,6 +44,58 @@ _UPSTREAM_UNAVAILABLE = "JoyAI is not reachable on this host."
 
 class MessageTooLarge(Exception):
     pass
+
+
+class ProtocolViolation(Exception):
+    pass
+
+
+# Control-plane message types the JoyAI protocol actually uses (M6).
+# Video payload rides as binary frames; anything else is rejected.
+_ALLOWED_WS_TEXT_TYPES = frozenset({"start", "frame_meta", "ack", "ping"})
+
+
+def _clamp_int(value: Any, ceiling: int) -> int:
+    if isinstance(value, bool):
+        return ceiling
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return ceiling
+    return max(1, min(number, ceiling))
+
+
+def _gate_text_frame(text: str, settings: GatewaySettings) -> str:
+    """Allowlist control messages and clamp ``start`` resolution (M6)."""
+    try:
+        payload = json.loads(text)
+    except ValueError as exc:
+        raise ProtocolViolation("Control frame is not valid JSON.") from exc
+    if not isinstance(payload, dict):
+        raise ProtocolViolation("Control frame must be a JSON object.")
+    kind = payload.get("type")
+    if not isinstance(kind, str) or kind not in _ALLOWED_WS_TEXT_TYPES:
+        raise ProtocolViolation("Unknown control message type.")
+    if kind == "start":
+        # Clamp only fields the client actually sent; missing keys stay
+        # absent so upstream applies its own defaults.
+        for key, ceiling in (
+            ("width", settings.max_start_width),
+            ("height", settings.max_start_height),
+            ("fps", settings.max_start_fps),
+        ):
+            if key in payload:
+                payload[key] = _clamp_int(payload[key], ceiling)
+    return json.dumps(payload)
+
+
+def _peer_key(headers: Any, client: Any) -> str:
+    """Stable rate-limit key for one client connection (M11)."""
+    forwarded = headers.get("cf-connecting-ip")
+    if forwarded:
+        return forwarded.strip()[:64] or "unknown"
+    host = getattr(client, "host", None)
+    return (host or "unknown")[:64]
 
 
 class ValidationCache:
@@ -114,26 +167,96 @@ class SessionBudget:
                 self._by_device[device_id] = current - 1
 
 
+class PreauthGuard:
+    """Rate limit and concurrency cap for pre-auth licensing calls (M11).
+
+    Every /health and /ws handshake with a parseable bearer triggers an
+    outbound call to the licensing authority. Flooding bogus tokens must not
+    turn the gateway into a reflector, so each client key gets a sliding
+    one-minute budget and the process caps concurrent validations.
+    """
+
+    def __init__(self, per_minute: int, max_concurrent: int):
+        self._per_minute = max(1, per_minute)
+        self._semaphore = asyncio.Semaphore(max(1, max_concurrent))
+        self._hits: dict[str, list[float]] = {}
+
+    def allow(self, key: str) -> bool:
+        now = time.monotonic()
+        window = [t for t in self._hits.get(key, ()) if now - t < 60.0]
+        if len(window) >= self._per_minute:
+            self._hits[key] = window
+            return False
+        window.append(now)
+        self._hits[key] = window
+        if len(self._hits) > 4096:
+            self._hits.clear()
+        return True
+
+    def concurrency(self) -> asyncio.Semaphore:
+        return self._semaphore
+
+
+class DenyCache:
+    """Brief negative cache so bogus tokens are not re-validated (M11)."""
+
+    def __init__(self, ttl_seconds: float):
+        self.ttl = max(0.0, ttl_seconds)
+        self._items: dict[str, tuple[float, int, str, str]] = {}
+
+    @staticmethod
+    def _key(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    def get(self, token: str) -> tuple[int, str, str] | None:
+        if self.ttl <= 0:
+            return None
+        entry = self._items.get(self._key(token))
+        if entry is None:
+            return None
+        expires_at, status_code, code, message = entry
+        if expires_at < time.monotonic():
+            self._items.pop(self._key(token), None)
+            return None
+        return status_code, code, message
+
+    def put(self, token: str, status_code: int, code: str, message: str) -> None:
+        if self.ttl <= 0:
+            return
+        if len(self._items) > 512:
+            self._items.clear()
+        self._items[self._key(token)] = (
+            time.monotonic() + self.ttl,
+            status_code,
+            code,
+            message,
+        )
+
+
 def _error(status_code: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(
         {"detail": message, "code": code}, status_code=status_code
     )
 
 
-def _ws_close_code(error: LicenseDenied) -> int:
-    if error.status_code == 401:
+def _ws_close_code_from_status(status_code: int) -> int:
+    if status_code == 401:
         return 4401
-    if error.status_code == 402:
+    if status_code == 402:
         return 4402
-    if error.status_code in {403, 404}:
+    if status_code in {403, 404}:
         return 4403
-    if error.status_code == 409:
+    if status_code == 409:
         return 4409
-    if error.status_code == 429:
+    if status_code == 429:
         return 4429
-    if error.status_code >= 500:
+    if status_code >= 500:
         return 1013
     return 4400
+
+
+def _ws_close_code(error: LicenseDenied) -> int:
+    return _ws_close_code_from_status(error.status_code)
 
 
 def _require_entitlement(header: str | None) -> tuple[str, str]:
@@ -238,6 +361,10 @@ def create_app(
     )
     cache = ValidationCache(settings.validation_cache_seconds)
     budget = SessionBudget(settings)
+    preauth = PreauthGuard(
+        settings.preauth_rate_per_minute, settings.max_concurrent_validates
+    )
+    denies = DenyCache(min(settings.validation_cache_seconds, 15.0))
 
     async def validate(token: str, device: str) -> dict[str, Any]:
         return await licensing.validate(token, device)
@@ -253,9 +380,18 @@ def create_app(
 
         identity = cache.get(token)
         if identity is None:
+            denied = denies.get(token)
+            if denied is not None:
+                return _error(denied[0], denied[1], denied[2])
+            if not preauth.allow(_peer_key(request.headers, request.client)):
+                return _error(
+                    429, "rate_limited", "Too many validation attempts; slow down."
+                )
             try:
-                identity = await validate(token, device)
+                async with preauth.concurrency():
+                    identity = await validate(token, device)
             except LicenseDenied as exc:
+                denies.put(token, exc.status_code, exc.code, exc.message)
                 return _error(exc.status_code, exc.code, exc.message)
             cache.put(token, identity)
 
@@ -303,9 +439,24 @@ def create_app(
             await _safe_close(websocket, _ws_close_code(exc), exc.message)
             return
 
+        cached_denial = denies.get(token)
+        if cached_denial is not None:
+            await _safe_close(
+                websocket,
+                _ws_close_code_from_status(cached_denial[0]),
+                cached_denial[2],
+            )
+            return
+        if not preauth.allow(_peer_key(websocket.headers, websocket.client)):
+            await _safe_close(
+                websocket, 4429, "Too many validation attempts; slow down."
+            )
+            return
         try:
-            identity = await validate(token, hint)
+            async with preauth.concurrency():
+                identity = await validate(token, hint)
         except LicenseDenied as exc:
+            denies.put(token, exc.status_code, exc.code, exc.message)
             logger.info("ws validate rejected code=%s", exc.code)
             await _safe_close(websocket, _ws_close_code(exc), exc.message)
             return
@@ -470,7 +621,7 @@ async def _run_session(
             if text is not None:
                 if len(text.encode("utf-8")) > settings.max_message_bytes:
                     raise MessageTooLarge("Text frame exceeds the limit.")
-                await upstream.send(text)
+                await upstream.send(_gate_text_frame(text, settings))
             elif data is not None:
                 if len(data) > settings.max_message_bytes:
                     raise MessageTooLarge("Binary frame exceeds the limit.")
@@ -512,6 +663,9 @@ async def _run_session(
                 continue
             if isinstance(error, MessageTooLarge):
                 outcome["code"] = 4409
+                outcome["reason"] = str(error)
+            elif isinstance(error, ProtocolViolation):
+                outcome["code"] = 4400
                 outcome["reason"] = str(error)
             else:
                 outcome["code"] = 1011
