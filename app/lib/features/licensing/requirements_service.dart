@@ -649,13 +649,26 @@ if ($cs -and $cs.TotalPhysicalMemory) { $ram = [math]::Round($cs.TotalPhysicalMe
 $ErrorActionPreference = 'Stop'
 $zip = Join-Path $env:TEMP 'VBCABLE_Driver_Pack46.zip'
 $dir = Join-Path $env:TEMP 'VBCABLE_Driver_Pack46'
+# Pinned SHA-256 of the official package (M16). The installer runs elevated, so
+# an unverified download is arbitrary code execution as admin.
+$expectedZip = 'bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90'
 Write-Host 'Downloading the official VB-CABLE package...'
 Invoke-WebRequest -Uri 'https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip' -OutFile $zip -UseBasicParsing
+$actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actual -ne $expectedZip) {
+ Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+ throw "VB-CABLE package hash mismatch. Expected $expectedZip but got $actual. Refusing to run the installer."
+}
 if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
 Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
 $setup = Get-ChildItem -LiteralPath $dir -Filter 'VBCABLE_Setup_x64.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $setup) { $setup = Get-ChildItem -LiteralPath $dir -Filter 'VBCABLE_Setup.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 }
 if (-not $setup) { throw 'The VB-CABLE package did not contain its setup program.' }
+# Require a valid Authenticode signature before elevating (M16).
+$signature = Get-AuthenticodeSignature -LiteralPath $setup.FullName
+if ($signature.Status -ne 'Valid') {
+ throw "VB-CABLE setup is not signed by a trusted certificate (status: $($signature.Status)). Refusing to run it."
+}
 Write-Host 'Opening the VB-CABLE installer. Approve the UAC prompt, finish setup, then reboot Windows.'
 Start-Process -FilePath $setup.FullName -Verb RunAs -Wait
 ''';

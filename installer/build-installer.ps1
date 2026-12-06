@@ -1,4 +1,4 @@
-# Stages the Flutter release build, the Python worker scripts, the native
+﻿# Stages the Flutter release build, the Python worker scripts, the native
 # virtual camera, and the Inno Setup script into a single Windows installer.
 #
 # Model weights, the portable Python runtime, and FFmpeg are NOT bundled: the
@@ -29,7 +29,11 @@ param(
     [switch]$SkipVcamBuild,
     [string]$VcamDll = '',
     [string]$InnoCompiler = '',
-    [switch]$SelfSign
+    [switch]$SelfSign,
+ # M14: release builds must be signed with a CA-backed certificate. Without it
+ # the installer, and the elevated moonlight-vcam.dll registration, run as
+ # unverified code. Pass -AllowUnsigned for local debug builds only.
+ [switch]$AllowUnsigned
 )
 
 $ErrorActionPreference = 'Stop'
@@ -183,7 +187,13 @@ if ($SelfSign -and
     if ($LASTEXITCODE -ne 0) { throw 'Self-signed certificate creation failed.' }
     $env:MOONLIGHT_SIGN_PFX = Join-Path $PSScriptRoot 'certs\self-signed.pfx'
     if (-not $env:MOONLIGHT_SIGN_PFX_PASSWORD) {
-        $env:MOONLIGHT_SIGN_PFX_PASSWORD = 'moonlight-dev'
+        # M14: the previous 'moonlight-dev' default was public knowledge, so it
+ # gave no protection at all. Read the password the helper generated.
+ $pwFile = Join-Path $PSScriptRoot 'certs\self-signed.pfx.password'
+ if (-not (Test-Path $pwFile)) {
+ throw "MOONLIGHT_SIGN_PFX_PASSWORD is not set and $pwFile was not found."
+ }
+ $env:MOONLIGHT_SIGN_PFX_PASSWORD = (Get-Content $pwFile -Raw).Trim()
     }
     # A timestamp only proves when a trusted signature was made; for a local
     # self-signed build it adds a network round-trip and can hang offline.
@@ -195,6 +205,24 @@ if ($SelfSign -and
 }
 
 $hasSigning = [bool]($env:MOONLIGHT_SIGN_PFX -or $env:MOONLIGHT_SIGN_SUBJECT)
+if (-not $hasSigning) {
+  # M14: an unsigned installer registers an elevated DLL with regsvr32, so
+  # shipping it unverified is not acceptable for a release. Fail closed and
+  # require an explicit opt-out for local debug builds.
+  if (-not $AllowUnsigned) {
+    throw @'
+Refusing to build an unsigned installer (M14).
+
+Set a CA-backed code-signing certificate:
+  MOONLIGHT_SIGN_PFX + MOONLIGHT_SIGN_PFX_PASSWORD
+  or MOONLIGHT_SIGN_SUBJECT (name in the certificate store)
+
+A self-signed certificate does not satisfy this: SmartScreen warns and no
+other machine trusts it. For a local debug build only, pass -AllowUnsigned.
+'@
+  }
+  Write-Host 'WARNING: building an UNSIGNED installer. Do not distribute this.' -ForegroundColor Red
+}
 if ($hasSigning) {
     $signScript = Join-Path $PSScriptRoot 'sign-file.ps1'
     if (-not (Find-SignTool)) {

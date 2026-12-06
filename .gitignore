@@ -52,5 +52,14 @@ gateway_bundle*.zip
 .env
 server/
 
+# Deployment SSH keys must never live in the working tree (M17). Keep them in
+# %USERPROFILE%\.ssh (e.g. moonlight_joyai_ed25519) and reference them by path.
+# These patterns stay as a guard against the key being dropped back here.
 moonlight-joyai
 moonlight-joyai.pub
+moonlight-joyai*
+*.pem
+id_rsa
+id_ed25519
+*_id_rsa
+*_id_ed25519

@@ -486,6 +486,36 @@ class ModelInstaller {
       );
     }
     final quoted = _powershellQuote(executable.path);
+    // M16: a vendor installer runs arbitrary code, and the elevated variant
+    // runs it as admin. Verify its Authenticode signature before launching.
+    final verifyScript =
+        "\$ErrorActionPreference = 'Stop'; "
+        'if ((Get-AuthenticodeSignature -LiteralPath '
+        '$quoted).Status '
+        '-ne [System.Management.Automation.SignatureStatus]::Valid) '
+        '{ [Console]::Error.WriteLine((Get-AuthenticodeSignature '
+        '-LiteralPath '
+        '$quoted).Status); exit 3 }; exit 0';
+    final ProcessResult verified;
+    try {
+      verified = await Process.run(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', verifyScript],
+      );
+    } catch (error) {
+      throw ModelInstallException(
+        'Could not verify the signature of ${executable.path}: $error',
+      );
+    }
+    if (verified.exitCode != 0) {
+      final status = verified.stderr.toString().trim();
+      throw ModelInstallException(
+        'Refusing to run ${executable.uri.pathSegments.last}: it is not '
+        'signed by a trusted certificate (signature status: '
+        '${status.isEmpty ? verified.exitCode : status}). Re-download the '
+        'file from the official source, or contact support.',
+      );
+    }
     final script = elevated
         ? "\$ErrorActionPreference = 'Stop'; "
             '\$p = Start-Process -FilePath $quoted -Verb RunAs -Wait -PassThru; '

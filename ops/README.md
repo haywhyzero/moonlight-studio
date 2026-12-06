@@ -63,7 +63,12 @@ Remove those and sessions will show `frames_in > 0, frames_out = 0` again.
 
 ## Notes
 
-- `cloudflared` is not in the pod image; `start_all.sh` installs it if missing.
+- Deployment SSH keys live in `%USERPROFILE%\.ssh` (or `~/.ssh` on Linux), never
+  in the repo working tree. `.gitignore` blocks the old `moonlight-joyai*`
+  filenames as a guard. Pass the path explicitly, e.g.
+  `ssh -i ~/.ssh/moonlight_joyai_ed25519 root@<host> -p <port>`.
+- `cloudflared` is not in the pod image; `start_all.sh` installs the pinned
+  version and verifies its SHA-256 before running it.
 - `gateway.env` (secret) is on the volume only — never commit it.
 - Sessions are only functional when the server log shows
   `[FACE-GATE] passed -> editing starts` followed by `[STREAM] chunk=... out_frames=...`.
