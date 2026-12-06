@@ -257,7 +257,7 @@ class LicenseController extends StateNotifier<LicenseState> {
 
   bool _offlineGraceExpired(DateTime? lastSyncedAt, DateTime now) {
     if (lastSyncedAt == null) return false;
-    final days = _offlineGraceDays();
+    final days = _offlineGraceDays().clamp(0, kMaxOfflineGraceDays);
     if (days <= 0) return true;
     return now.difference(lastSyncedAt).inDays >= days;
   }
@@ -296,7 +296,7 @@ class LicenseController extends StateNotifier<LicenseState> {
       final usage = await _api.recordUsage(
         token: _store.initial.token,
         deviceId: _store.initial.deviceId,
-        eventId: '${_store.initial.deviceId}-${now.microsecondsSinceEpoch}',
+        eventId: newUsageEventId(_store.initial.deviceId),
         seconds: send,
       );
       _unreportedSeconds = max(0, _unreportedSeconds - send);

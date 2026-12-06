@@ -17,6 +17,25 @@ String newDeviceId() {
   return bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
 }
 
+int _usageEventSeq = 0;
+
+/// Builds a unique idempotency key for one usage event (H2).
+///
+/// The server keys billing rows on `(entitlement, event_id)` and only reads
+/// the first 96 characters, so a repeated id suppresses the charge. This id
+/// stays short and unique even when the system clock is rewound or two ticks
+/// land in the same microsecond: a per-process monotonic sequence plus a
+/// secure-random suffix guarantees uniqueness.
+String newUsageEventId(String deviceId) {
+  final random = Random.secure();
+  final suffix = List<int>.generate(8, (_) => random.nextInt(256))
+      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
+  final prefix = deviceId.length > 16 ? deviceId.substring(0, 16) : deviceId;
+  final id = '$prefix-${_usageEventSeq++}-$suffix';
+  return id.length <= 96 ? id : id.substring(0, 96);
+}
+
 DateTime? _parseDate(Object? value) {
   if (value is! String || value.isEmpty) return null;
   return DateTime.tryParse(value)?.toUtc();

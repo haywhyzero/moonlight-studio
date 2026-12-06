@@ -592,7 +592,8 @@ class AccountSettings {
       AccountSettings(
         serverUrl: _string(json['serverUrl']) ?? '',
         enforceLicense: _bool(json['enforceLicense'], true),
-        offlineGraceDays: _int(json['offlineGraceDays'], 7),
+        offlineGraceDays:
+      _int(json['offlineGraceDays'], 7).clamp(0, kMaxOfflineGraceDays),
         onboardingComplete: _bool(json['onboardingComplete'], false),
       );
 }
@@ -604,6 +605,12 @@ class AccountSettings {
 /// `settings.json` cannot point the app at a fake activation server or turn
 /// the subscription check off.
 const bool kProductBuild = bool.fromEnvironment('dart.vm.product');
+
+/// Upper bound for `offlineGraceDays` parsed from `settings.json` (M15).
+///
+/// The value is user-editable and untrusted, so a hand-edited file cannot
+/// stretch the offline window indefinitely; 14 days is the intended ceiling.
+const int kMaxOfflineGraceDays = 14;
 
 /// Default service origin. Override at build time with
 /// `--dart-define=MOONLIGHT_LICENSE_URL=https://...`.
