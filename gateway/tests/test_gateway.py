@@ -11,6 +11,7 @@ import json
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -149,16 +150,16 @@ class GatewayTest(unittest.TestCase):
 
         return check
 
-    def _app(self):
+    def _app(self, settings: GatewaySettings | None = None):
         return create_app(
-            self.settings,
+            settings or self.settings,
             licensing=self.licensing,
             upstream_connect=self._upstream_connect(),
             health_check=self._health_check(),
         )
 
-    def _client(self) -> TestClient:
-        return TestClient(self._app())
+    def _client(self, settings: GatewaySettings | None = None) -> TestClient:
+        return TestClient(self._app(settings))
 
     def _headers(self, device: str = "device-a") -> dict[str, str]:
         return {"Authorization": f"Bearer {hint_token(device)}"}
@@ -304,6 +305,97 @@ class GatewayTest(unittest.TestCase):
                     pass
             self.assertEqual(limited.exception.code, 4429)
 
+
+    # ------------------------------------------------- M6 / M11 regressions
+    def test_websocket_forwards_every_protocol_control_type(self) -> None:
+        """Every client->server type in docs/joyai-integration.md must pass."""
+        client = self._client()
+        with client.websocket_connect("/ws", headers=self._headers()) as ws:
+            ws.receive_json()
+            ws.send_json({"type": "start", "width": 840, "height": 480, "fps": 24})
+            ws.send_json({"type": "frame_meta", "session_id": "s", "seq": 1})
+            ws.send_json({"type": "ack", "session_id": "s", "recv": 1})
+            ws.send_json({"type": "ping", "session_id": "s", "t": 1})
+            ws.send_json({"type": "stop", "session_id": "s"})
+
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and not any(
+            name == "end" for name, _ in self.licensing.calls
+        ):
+            time.sleep(0.01)
+
+        types = [
+            json.loads(text)["type"]
+            for text in self.upstreams[0].sent
+            if isinstance(text, str)
+        ]
+        self.assertEqual(types, ["start", "frame_meta", "ack", "ping", "stop"])
+
+    def test_websocket_clamps_start_to_the_configured_ceiling(self) -> None:
+        settings = replace(
+            self.settings,
+            max_start_width=1280,
+            max_start_height=720,
+            max_start_fps=30,
+        )
+        client = self._client(settings)
+        with client.websocket_connect("/ws", headers=self._headers()) as ws:
+            ws.receive_json()
+            ws.send_json(
+                {
+                    "type": "start",
+                    "width": 7680,
+                    "height": 4320,
+                    "fps": 120,
+                    "prompt": "keep me",
+                }
+            )
+
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and not any(
+            name == "end" for name, _ in self.licensing.calls
+        ):
+            time.sleep(0.01)
+
+        start = json.loads(self.upstreams[0].sent[0])
+        self.assertEqual(
+            (start["width"], start["height"], start["fps"]), (1280, 720, 30)
+        )
+        self.assertEqual(start["prompt"], "keep me")
+
+    def test_websocket_rejects_unknown_control_types(self) -> None:
+        client = self._client()
+        with self.assertRaises(WebSocketDisconnect) as rejected:
+            with client.websocket_connect("/ws", headers=self._headers()) as ws:
+                ws.receive_json()
+                ws.send_json({"type": "load", "path": "/etc/shadow"})
+                # Force the server to process the frame and close.
+                ws.receive_json()
+        self.assertEqual(rejected.exception.code, 4400)
+        self.assertFalse(self.upstreams[0].sent)
+
+    def test_health_rate_limits_distinct_tokens_per_client(self) -> None:
+        """A flood of distinct bogus tokens is throttled per client.
+
+        Repeated calls with one token are absorbed by the validation cache,
+        so the limiter has to be exercised with separate tokens.
+        """
+        settings = replace(self.settings, preauth_rate_per_minute=2)
+        client = self._client(settings)
+        first = client.get("/health", headers=self._headers("device-1"))
+        self.assertEqual(first.status_code, 200)
+        second = client.get("/health", headers=self._headers("device-2"))
+        self.assertEqual(second.status_code, 200)
+        limited = client.get("/health", headers=self._headers("device-3"))
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(limited.json()["code"], "rate_limited")
+
+    def test_health_cache_absorbs_repeats_without_spending_quota(self) -> None:
+        settings = replace(self.settings, preauth_rate_per_minute=1)
+        client = self._client(settings)
+        for _ in range(5):
+            response = client.get("/health", headers=self._headers())
+            self.assertEqual(response.status_code, 200)
 
 if __name__ == "__main__":
     unittest.main()

@@ -71,7 +71,7 @@ class GatewaySettings:
     # Pre-auth amplification guard (M11). Every /health and /ws handshake with
     # a parseable bearer triggers an outbound licensing call; these caps stop
     # the gateway from being used as a reflector against the authority.
-    preauth_rate_per_minute: int = 30
+    preauth_rate_per_minute: int = 60
     max_concurrent_validates: int = 16
 
     # Ceilings applied to client "start" commands (M6). Per-plan caps should
@@ -125,7 +125,7 @@ def load_settings() -> GatewaySettings:
         max_sessions=max(1, _env_int("MAX_SESSIONS", 8)),
         max_sessions_per_device=max(1, _env_int("MAX_SESSIONS_PER_DEVICE", 1)),
         max_message_bytes=max(1024, _env_int("MAX_MESSAGE_BYTES", 8 * 1024 * 1024)),
-        preauth_rate_per_minute=max(1, _env_int("PREAUTH_RATE_PER_MINUTE", 30)),
+        preauth_rate_per_minute=max(1, _env_int("PREAUTH_RATE_PER_MINUTE", 60)),
         max_concurrent_validates=max(1, _env_int("MAX_CONCURRENT_VALIDATES", 16)),
         max_start_width=max(1, _env_int("MAX_START_WIDTH", 1920)),
         max_start_height=max(1, _env_int("MAX_START_HEIGHT", 1080)),

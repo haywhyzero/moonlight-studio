@@ -50,9 +50,12 @@ class ProtocolViolation(Exception):
     pass
 
 
-# Control-plane message types the JoyAI protocol actually uses (M6).
-# Video payload rides as binary frames; anything else is rejected.
-_ALLOWED_WS_TEXT_TYPES = frozenset({"start", "frame_meta", "ack", "ping"})
+# Control-plane message types the JoyAI protocol actually uses (M6). Video
+# payload rides as binary frames; anything else is rejected. This list must
+# stay in step with "Client -> server" in docs/joyai-integration.md.
+_ALLOWED_WS_TEXT_TYPES = frozenset(
+    {"start", "frame_meta", "ack", "ping", "stop"}
+)
 
 
 def _clamp_int(value: Any, ceiling: int) -> int:
@@ -197,42 +200,6 @@ class PreauthGuard:
         return self._semaphore
 
 
-class DenyCache:
-    """Brief negative cache so bogus tokens are not re-validated (M11)."""
-
-    def __init__(self, ttl_seconds: float):
-        self.ttl = max(0.0, ttl_seconds)
-        self._items: dict[str, tuple[float, int, str, str]] = {}
-
-    @staticmethod
-    def _key(token: str) -> str:
-        return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-    def get(self, token: str) -> tuple[int, str, str] | None:
-        if self.ttl <= 0:
-            return None
-        entry = self._items.get(self._key(token))
-        if entry is None:
-            return None
-        expires_at, status_code, code, message = entry
-        if expires_at < time.monotonic():
-            self._items.pop(self._key(token), None)
-            return None
-        return status_code, code, message
-
-    def put(self, token: str, status_code: int, code: str, message: str) -> None:
-        if self.ttl <= 0:
-            return
-        if len(self._items) > 512:
-            self._items.clear()
-        self._items[self._key(token)] = (
-            time.monotonic() + self.ttl,
-            status_code,
-            code,
-            message,
-        )
-
-
 def _error(status_code: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(
         {"detail": message, "code": code}, status_code=status_code
@@ -364,7 +331,6 @@ def create_app(
     preauth = PreauthGuard(
         settings.preauth_rate_per_minute, settings.max_concurrent_validates
     )
-    denies = DenyCache(min(settings.validation_cache_seconds, 15.0))
 
     async def validate(token: str, device: str) -> dict[str, Any]:
         return await licensing.validate(token, device)
@@ -380,9 +346,6 @@ def create_app(
 
         identity = cache.get(token)
         if identity is None:
-            denied = denies.get(token)
-            if denied is not None:
-                return _error(denied[0], denied[1], denied[2])
             if not preauth.allow(_peer_key(request.headers, request.client)):
                 return _error(
                     429, "rate_limited", "Too many validation attempts; slow down."
@@ -391,7 +354,6 @@ def create_app(
                 async with preauth.concurrency():
                     identity = await validate(token, device)
             except LicenseDenied as exc:
-                denies.put(token, exc.status_code, exc.code, exc.message)
                 return _error(exc.status_code, exc.code, exc.message)
             cache.put(token, identity)
 
@@ -439,14 +401,6 @@ def create_app(
             await _safe_close(websocket, _ws_close_code(exc), exc.message)
             return
 
-        cached_denial = denies.get(token)
-        if cached_denial is not None:
-            await _safe_close(
-                websocket,
-                _ws_close_code_from_status(cached_denial[0]),
-                cached_denial[2],
-            )
-            return
         if not preauth.allow(_peer_key(websocket.headers, websocket.client)):
             await _safe_close(
                 websocket, 4429, "Too many validation attempts; slow down."
@@ -456,7 +410,6 @@ def create_app(
             async with preauth.concurrency():
                 identity = await validate(token, hint)
         except LicenseDenied as exc:
-            denies.put(token, exc.status_code, exc.code, exc.message)
             logger.info("ws validate rejected code=%s", exc.code)
             await _safe_close(websocket, _ws_close_code(exc), exc.message)
             return
