@@ -37,13 +37,32 @@ WHISPER_TINY_URL = (
 )
 WHISPER_TINY_SHA256 = "65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9"
 
+# Pinned Hugging Face revisions (M13). Weights are loaded with
+# torch.load(..., weights_only=True), but pinning the commit still stops a
+# poisoned or rewritten repo from silently changing what we download. Bump
+# these deliberately, never implicitly via "latest".
+HF_REVISIONS = {
+    "TMElyralab/MuseTalk": "c9ac4cdcedcae22c186fbbf67261961e246c4760",
+    "stabilityai/sd-vae-ft-mse": "31f26fdeee1355a5c34592e401dd41e45d25a493",
+    "openai/whisper-tiny": "169d4a4341b33bc18d8881c4b69c2e104e1cc0af",
+    "yzd-v/DWPose": "1a7144101628d69ee7a3768d1ee3a094070dc388",
+    "ByteDance/LatentSync": "405eda8eab9f65c1a6e0c292a5dee5a08089e2ae",
+}
+
 
 def hf(repo_id, subdir=None, allow_patterns=None):
     dest = os.path.join(MODELS_ROOT, subdir) if subdir else MODELS_ROOT
     os.makedirs(dest, exist_ok=True)
-    print(f"Downloading {repo_id} -> {dest} ...")
+    revision = HF_REVISIONS.get(repo_id)
+    if revision is None:
+        raise RuntimeError(
+            f"{repo_id} has no pinned revision in HF_REVISIONS; "
+            "resolve the current commit and pin it before downloading."
+        )
+    print(f"Downloading {repo_id} @ {revision[:12]} -> {dest} ...")
     snapshot_download(
         repo_id=repo_id,
+        revision=revision,
         local_dir=dest,
         local_dir_use_symlinks=False,
         allow_patterns=allow_patterns,

@@ -41,7 +41,7 @@ class UNet():
             self.device = device
         else:
             self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        weights = torch.load(model_path) if torch.cuda.is_available() else torch.load(model_path, map_location=self.device)
+        weights = torch.load(model_path, weights_only=True) if torch.cuda.is_available() else torch.load(model_path, map_location=self.device, weights_only=True)
         self.model.load_state_dict(weights)
         if use_float16:
             self.model = self.model.half()

@@ -72,7 +72,9 @@ class Wav2LipAdapter:
         from models import Wav2Lip
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        checkpoint = torch.load(checkpoint_path(), map_location=device)
+        checkpoint = torch.load(
+            checkpoint_path(), map_location=device, weights_only=True
+        )
         model = Wav2Lip()
         state_dict = checkpoint["state_dict"]
         # Wav2Lip checkpoints save keys prefixed with "module." (DataParallel)
