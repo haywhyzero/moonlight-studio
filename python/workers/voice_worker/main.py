@@ -50,7 +50,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "common")
 import numpy as np
 import websockets
 
-from protocol import frames
+from protocol import auth, frames
 from runtime import health
 
 MAX_SOCKET_BYTES = 8 * 1024 * 1024
@@ -586,7 +586,7 @@ async def handle(websocket):
 
 async def main(port: int) -> None:
     async with websockets.serve(
-        handle,
+        auth.guard(handle),
         "127.0.0.1",
         port,
         max_size=MAX_SOCKET_BYTES,

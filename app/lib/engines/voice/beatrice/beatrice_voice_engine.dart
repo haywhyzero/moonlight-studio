@@ -156,7 +156,7 @@ class BeatriceVoiceEngine implements VoiceEngine, VoiceEngineProbe {
     // scan and model load happen after `init`.
     await _worker!.waitUntilReady(timeout: const Duration(minutes: 2));
 
-    _ipc = WorkerIpcClient(port: port);
+    _ipc = WorkerIpcClient(port: port, authToken: _worker!.authToken);
     await _ipc!.connect(
       timeout: const Duration(minutes: 2),
       shouldAbort: () => _worker!.hasExited,

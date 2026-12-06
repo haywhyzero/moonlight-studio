@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "common")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "musetalk"))
 
 import websockets
-from protocol import messages
+from protocol import auth, messages
 from runtime import health
 
 WEIGHTS_DIR = os.path.join(os.path.dirname(__file__), "musetalk", "models")
@@ -81,7 +81,7 @@ async def main(port: int):
     else:
         health.degraded("musetalk inference loop not wired yet — see module docstring")
     health.ready()
-    async with websockets.serve(handle, "127.0.0.1", port):
+    async with websockets.serve(auth.guard(handle), "127.0.0.1", port):
         await asyncio.Future()
 
 

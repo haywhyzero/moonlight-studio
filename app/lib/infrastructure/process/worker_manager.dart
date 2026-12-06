@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+
 import '../../core/logging/session_log.dart';
 import '../../domain/models/engine_config.dart';
 import '../runtime/runtime_paths.dart';
@@ -54,6 +56,21 @@ class WorkerManager {
   WorkerState _state = WorkerState.stopped;
   bool _exited = false;
   final Queue<String> _recentLog = Queue<String>();
+
+  /// Per-launch bearer token shared with the worker (M12). Generated fresh
+  /// on every start() so a token leaked by one run never outlives it, and
+  /// passed to the worker through MOONLIGHT_WORKER_TOKEN. The IPC client
+  /// presents it as `Authorization: Bearer <token>`.
+  String _authToken = '';
+  String get authToken => _authToken;
+
+  static String _newAuthToken() {
+    final random = Random.secure();
+    return List<String>.generate(
+      32,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+  }
 
   WorkerManager({
     required this.workerName,
@@ -249,11 +266,16 @@ class WorkerManager {
     _exited = false;
     _recentLog.clear();
     final script = _resolveScript();
+    _authToken = _newAuthToken();
+    final workerEnvironment = <String, String>{
+      ...environment,
+      'MOONLIGHT_WORKER_TOKEN': _authToken,
+    };
 
     _process = await Process.start(
       _resolvePythonExecutable(),
       [script, '--port', '$port', ...processArguments],
-      environment: environment.isEmpty ? null : environment,
+      environment: workerEnvironment,
     );
 
     _process!.stdout

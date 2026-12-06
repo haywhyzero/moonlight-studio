@@ -43,7 +43,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "wav2lip"))
 
 import numpy as np
 import websockets
-from protocol import messages
+from protocol import auth, messages
 from runtime import health
 
 BUNDLED_CHECKPOINT = os.path.join(
@@ -151,7 +151,7 @@ async def main(port: int):
             "wav2lip streaming pre/post-processing is not implemented"
         )
     health.ready()
-    async with websockets.serve(handle, "127.0.0.1", port):
+    async with websockets.serve(auth.guard(handle), "127.0.0.1", port):
         await asyncio.Future()
 
 

@@ -72,7 +72,7 @@ class LivePortraitEngine implements AvatarEngine {
     );
     await _worker!.start();
     await _worker!.waitUntilReady();
-    _ipc = WorkerIpcClient(port: port);
+    _ipc = WorkerIpcClient(port: port, authToken: _worker!.authToken);
     await _ipc!.connect(
       shouldAbort: () => _worker!.hasExited,
       failureDetail: () => _worker!.recentLog,

@@ -17,7 +17,7 @@ WEIGHTS_DIR = (
 sys.path.insert(0, str(PYTHON_ROOT / "common"))
 sys.path.insert(0, str(LIVEPORTRAIT_DIR))
 
-from protocol import frames, messages
+from protocol import auth, frames, messages
 from runtime import health
 
 
@@ -209,7 +209,7 @@ async def serve(port, runtime):
     import websockets
 
     async with websockets.serve(
-        lambda websocket: handle(websocket, runtime),
+        auth.guard(lambda websocket: handle(websocket, runtime)),
         "127.0.0.1",
         port,
         max_size=32 * 1024 * 1024,

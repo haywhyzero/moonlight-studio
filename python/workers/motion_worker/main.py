@@ -23,7 +23,7 @@ sys.path.insert(0, LIVEPORTRAIT_DIR)
 import cv2
 import numpy as np
 import websockets
-from protocol import frames, messages
+from protocol import auth, frames, messages
 from runtime import health
 from onnx_session import execution_providers
 
@@ -146,7 +146,7 @@ async def main(port: int):
     analyzer = create_face_analyzer()
     health.ready()
     async with websockets.serve(
-        lambda websocket: handle(websocket, analyzer),
+        auth.guard(lambda websocket: handle(websocket, analyzer)),
         "127.0.0.1",
         port,
     ):
