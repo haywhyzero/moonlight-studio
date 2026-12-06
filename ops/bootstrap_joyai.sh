@@ -72,12 +72,32 @@ cat > "$DEPLOY/start_all.sh" <<'SH'
 set -uo pipefail
 DEPLOY=/root/joyai-deploy
 CFG=/root/.cloudflared/config.yml
+
+# Pinned cloudflared release + SHA-256 (M18). Bump both together when upgrading.
+CLOUDFLARED_VERSION="2026.12.0"
+CLOUDFLARED_SHA256="55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef"
+
+install_cloudflared() {
+  local tmp="/tmp/cloudflared.$$"
+  local url="https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-amd64"
+  echo "installing cloudflared ${CLOUDFLARED_VERSION} ..."
+  curl -fsSL -o "$tmp" "$url" || { echo "cloudflared download failed"; rm -f "$tmp"; return 1; }
+  # Prefer GitHub's published digest; fall back to the pinned constant.
+  local api_url="https://api.github.com/repos/cloudflare/cloudflared/releases/tags/${CLOUDFLARED_VERSION}"
+  local expected=""
+  local json=""
+  json=$(curl -fsSL "$api_url" 2>/dev/null || true)
+  expected=$(printf '%s' "$json" | tr ',' '\n' | awk '/"name": *"cloudflared-linux-amd64"/{seen=1; next} seen && match($0, /sha256:[0-9a-f]+/) {print substr($0, RSTART+7, RLENGTH-7); exit}') || expected=""
+  [ -n "$expected" ] || expected="$CLOUDFLARED_SHA256"
+  echo "${expected}  $tmp" | sha256sum -c - >/dev/null \
+    || { echo "cloudflared checksum MISMATCH - refusing to install"; rm -f "$tmp"; return 1; }
+  install -m 0755 "$tmp" /usr/local/bin/cloudflared && rm -f "$tmp"
+  echo "cloudflared installed (sha256 verified)"
+}
+
 for s in joyai gateway tunnel; do tmux kill-session -t "$s" 2>/dev/null || true; done
 if ! command -v cloudflared >/dev/null 2>&1; then
-  echo "installing cloudflared ..."
-  curl -fsSL -o /usr/local/bin/cloudflared \
-    https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-  chmod +x /usr/local/bin/cloudflared
+  install_cloudflared || exit 1
 fi
 echo "starting JoyAI ..."
 tmux new-session -d -s joyai "cd $DEPLOY && ./start_server.sh >> $DEPLOY/logs/server.log 2>&1"
