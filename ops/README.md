@@ -2,35 +2,60 @@
 
 Everything below lives on the persistent volume (`/root`) that Lium backs up.
 
-## Current restore point
+## Restore point status
+
+The `pre-teardown 2026-12-04` backup (`d574092c-f4cb-4b6f-9cde-5c36f11756ec`)
+**expired ~3 days after creation** and Lium refuses to restore from it
+("Can only restore from completed backups"). The 2026-12-04 pod data is gone.
+After the next successful full run, take a fresh manual backup and verify its
+retention on the pod's Backups tab before relying on it.
+
+## Current pod (rebuild, 2026-12-07)
 
 | Field | Value |
 |---|---|
-| Backup ID | `d574092c-f4cb-4b6f-9cde-5c36f11756ec` |
-| Name | `pre-teardown 2026-12-04` |
-| Quality | FULL, 115.6 GB, 251,539 files |
-| Created | 2026-12-04 10:05–10:40 UTC |
+| Pod ID | `6977bdb3-047c-4437-989e-930b889d874f` |
+| Node | Stockholm, Sweden — `62731358-2bbf-40d6-ab0a-23a77d951e43` |
+| GPU / RAM | 1x RTX 5090 / 94 GB |
+| Price | $0.64/hr, auto-termination 2026-12-08 06:17 UTC |
+| SSH | `ssh -i ~/.ssh/moonlight_joyai_ed25519 root@84.32.98.91 -p 3099` |
 
-## Rent a working pod
+Empty pod: no tunnel credentials, no conda env, no JoyAI, no gateway.env.
+Rebuild from scratch with `ops/rebuild_joyai.sh` (run in tmux; logs to
+`/root/joyai-deploy/logs/rebuild.log`). It follows the upstream
+JoyAI-Video-Edit `DEPLOYMENT.md` RTX 5090 path: conda env, nvcc 12.8,
+SageAttention (patched), joyomni_ops, DiT+VAE+MiMo-VL weights, ONNX
+detectors. Note: the Lium image pins torch 2.12 via `/etc/pip.conf` —
+the script sets `PIP_CONFIG_FILE=/dev/null` so JoyAI's pinned torch 2.9.1+cu128
+installs cleanly.
+
+After the rebuild you still need, manually:
+
+1. Cloudflare tunnel: recreate or reconnect the tunnel for
+   `moonlightapi.aerovyx.net` (the old credentials JSON is lost); place
+   `/root/.cloudflared/config.yml`.
+2. `gateway.env` with `JOYAI_GATEWAY_SECRET` (never committed).
+3. The gateway code + start_gateway.sh on the pod.
+
+## Rent a pod (requirements, unchanged)
 
 | Requirement | Value |
 |---|---|
-| GPU | RTX 5090 (1x) |
+| GPU | RTX 5090 (1x — pass `gpu_count: 1`; omitting it rents the whole node) |
 | RAM | **≥ 84 GB** available to the pod (the model needs ~54 GB; 52 GiB OOMs) |
-| Disk | ≥ 150 GB usable (checkpoints are 48 GB, restore is ~114 GB) |
+| Disk | ≥ 150 GB usable (checkpoints are 48 GB) |
 | Price | ≤ $0.75/hr |
+| Location | Europe (latency) |
 
-Rent with the volume restored from a backup (do not attach the old pod's local volume
-across machines — Lium volumes are node-local):
-
-```bash
-lium up --gpu "RTX 5090" --restore-backup <BACKUP_ID> --restore-to /root/restored -y
-```
-
-Or via the API: `POST /executors/{uuid}/rent` with `backup_log_id` and
-`restore_path: /root/restored`.
+API: `POST https://lium.io/api/executors/{uuid}/rent` with `X-API-Key`,
+`pod_name`, `user_public_key`, `template_id`, `gpu_count: 1`,
+`termination_hours`, `expected_price_per_gpu_hour`. With a *completed* backup:
+add `backup_log_id` + `restore_path: /root/restored`.
 
 ## First boot after a restore
+
+Only applies when a backup restore actually populated `/root` (see status above —
+currently it can't; use `ops/rebuild_joyai.sh` on an empty pod instead).
 
 ```bash
 bash ops/bootstrap_joyai.sh   # from this repo, on the pod
