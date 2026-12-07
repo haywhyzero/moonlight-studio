@@ -63,3 +63,11 @@ id_rsa
 id_ed25519
 *_id_rsa
 *_id_ed25519
+
+# Model weights, pickles, and recorded audio must not be committed (Low audit
+# finding: tracked biometric/output samples). Synthetic fixtures only.
+*.pt
+*.pth
+*.pkl
+*.wav
+*.onnx
