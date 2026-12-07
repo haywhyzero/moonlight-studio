@@ -3,7 +3,9 @@
 # could not be restored). Follows JoyAI-Video-Edit DEPLOYMENT.md for the
 # RTX 5090 path: PE disabled, SageAttention on, FP8 fast-accum on, low-VRAM.
 # Run inside tmux; logs to /root/joyai-deploy/logs/rebuild.log.
-set -euo pipefail
+# NOTE: no -u: the cuda-nvcc conda activate script references unset vars and
+# would kill the whole script under set -u.
+set -eo pipefail
 
 DEPLOY=/root/joyai-deploy
 REPO=$DEPLOY/JoyAI-Video-Edit
