@@ -4,19 +4,14 @@ Everything below lives on the persistent volume (`/root`) that Lium backs up.
 
 ## Restore point status
 
-**Current backup: `d3c1ec89-79e3-49c9-8217-ff50db7dbb2b`** ("pre-delete
-2026-12-07 (retry)", FULL, 63.7 GB, 77,193 files) — taken from pod
-`6977bdb3` (Stockholm) just before deletion. It contains the full rebuild:
-conda env, JoyAI code, SageAttention + joyomni_ops builds, all weights,
-detectors, compile cache, tunnel token, and gateway.env. **Use it soon and
-verify restorability before deleting anything** — the previous backup expired
-after ~3 days despite a 30-day expectation, and Lium refuses restores from
-non-completed backups. When the next pod runs, set a backup configuration with
-an explicit retention (`POST /api/backup-configs`) instead of relying on the
-default 2-day window.
+**Current backup: `d709e889-1d02-4c9c-87d9-6fb44eaeddb7`** ("testing-session
+2026-12-09", FULL, 65.8 GB, 133,471 files) — taken from live pod `0e1d3679`.
+Pod `0e1d3679` now has a backup configuration (`/root`, 6h frequency,
+**7-day retention**) so it keeps fresh copies automatically.
 
-Old backup `d574092c-f4cb-4b6f-9cde-5c36f11756ec` ("pre-teardown 2026-12-04")
-**expired and is unrecoverable**.
+Previous backups: `d3c1ec89` (2026-12-07, FULL 63.7 GB) still valid; the
+pre-teardown `d574092c` (2026-12-04) **expired and is unrecoverable** — Lium
+refuses restores from non-completed backups.
 
 ## Current pod (restored, 2026-12-09)
 
