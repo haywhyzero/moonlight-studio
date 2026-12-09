@@ -64,6 +64,7 @@ $cert = New-SelfSignedCertificate `
 $secure = ConvertTo-SecureString -String $Password -Force -AsPlainText
 Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $secure | Out-Null
 Export-Certificate -Cert $cert -FilePath $cerPath | Out-Null
+Set-Content -Path $pwPath -Value $Password -Encoding ascii -NoNewline
 
 Write-Host "Wrote $pfxPath" -ForegroundColor Green
 Write-Host "Wrote $cerPath" -ForegroundColor Green

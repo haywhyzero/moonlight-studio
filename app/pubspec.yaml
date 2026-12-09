@@ -1,7 +1,7 @@
 name: moonlight_studio
 description: Real-time AI avatar/voice transformation studio with virtual camera/microphone output.
 publish_to: 'none'
-version: 1.0.0
+version: 1.1.0
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
