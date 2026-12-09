@@ -26,8 +26,10 @@ setup — not by Lium:
 
 ≈95.6 GB total (what the Cloudflare dashboard shows). Contents are the old
 pod, not the current restored one — for the current state use Lium backup
-`d709e889`. Each snapshot has `manifest.json` + `SHA256SUMS`; restore =
-download parts, `cat part-* | tar x`, verify sums.
+`d709e889`. Each snapshot has `manifest.json` + `SHA256SUMS`; the tar stream
+is **already zstd-compressed** (verified 2026-12-09 via magic bytes), so
+recompression is pointless. Restore = download parts,
+`cat part-* | zstd -d | tar x`, verify sums.
 
 ## Current pod (restored, 2026-12-09)
 
