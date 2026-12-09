@@ -13,6 +13,7 @@ import '../../domain/models/joyai_state.dart';
 import '../../infrastructure/joyai/joyai_health_probe.dart';
 import '../voice/voice_effect_labels.dart';
 import '../voice/voice_studio_dialog.dart';
+import 'prompt_presets.dart';
 import 'studio_providers.dart';
 
 /// Right-hand inspector: transformation engine, reference image, cloud prompt,
@@ -371,6 +372,41 @@ class _CloudInspectorState extends ConsumerState<_CloudInspector> {
                 'but the result is unpredictable, so the Studio blocks Start.',
                 color: MoonlightPalette.textTertiary,
               ),
+            const SizedBox(height: MoonlightSpacing.sm),
+            const FieldLabel('Presets'),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final preset in kPromptPresets)
+                  ActionChip(
+                    avatar: preset.referenceAware
+                        ? const Icon(Icons.person_outline, size: 14)
+                        : null,
+                    label: Text(preset.name,
+                        style: const TextStyle(fontSize: 11)),
+                    onPressed: widget.locked
+                        ? null
+                        : () {
+                            _promptController.text = preset.text;
+                            ref
+                                .read(appSettingsProvider.notifier)
+                                .update((s) => s.copyWith(
+                                      cloud:
+                                          s.cloud.copyWith(
+                                              prompt: preset.text),
+                                    ));
+                            setState(() {});
+                          },
+                  ),
+              ],
+            ),
+            const HintText(
+              'Presets describe the target look; JoyAI keeps your motion '
+              'and framing. Presets with a person icon pair with a '
+              'reference image (identity transfer).',
+              color: MoonlightPalette.textTertiary,
+            ),
             const SizedBox(height: MoonlightSpacing.sm),
             Row(
               children: [
