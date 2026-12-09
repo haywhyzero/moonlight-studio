@@ -18,24 +18,34 @@ default 2-day window.
 Old backup `d574092c-f4cb-4b6f-9cde-5c36f11756ec` ("pre-teardown 2026-12-04")
 **expired and is unrecoverable**.
 
-## Current pod (rebuild, 2026-12-07)
+## Current pod (restored, 2026-12-09)
 
 | Field | Value |
 |---|---|
-| Pod ID | `6977bdb3-047c-4437-989e-930b889d874f` |
-| Node | Stockholm, Sweden — `62731358-2bbf-40d6-ab0a-23a77d951e43` |
+| Pod ID | `0e1d3679-1f10-4dc5-a707-3bb4e01e57d7` |
+| Node | Ploiesti, Romania (spot) — `d94584b2-a574-4820-aff0-c4314397da82` |
 | GPU / RAM | 1x RTX 5090 / 94 GB |
-| Price | $0.64/hr, auto-termination 2026-12-08 06:17 UTC |
-| SSH | `ssh -i ~/.ssh/moonlight_joyai_ed25519 root@84.32.98.91 -p 3099` |
+| Price | $0.78/hr |
+| SSH | `ssh -i ~/.ssh/moonlight_joyai_ed25519 root@cryptodata.go.ro -p 40500` |
+| Stack | JoyAI :8080 + gateway :8090 + cloudflared tunnel — all live; public `/health` = 401 |
 
-Empty pod: no tunnel credentials, no conda env, no JoyAI, no gateway.env.
-Rebuild from scratch with `ops/rebuild_joyai.sh` (run in tmux; logs to
-`/root/joyai-deploy/logs/rebuild.log`). It follows the upstream
-JoyAI-Video-Edit `DEPLOYMENT.md` RTX 5090 path: conda env, nvcc 12.8,
-SageAttention (patched), joyomni_ops, DiT+VAE+MiMo-VL weights, ONNX
-detectors. Note: the Lium image pins torch 2.12 via `/etc/pip.conf` —
-the script sets `PIP_CONFIG_FILE=/dev/null` so JoyAI's pinned torch 2.9.1+cu128
-installs cleanly.
+Restored from backup `d3c1ec89` (2026-12-09), then ran
+`ops/pod/post_restore.sh`. The token tunnel needed a config with ingress
+rules (`/root/.cloudflared/config.yml`: `moonlightapi.aerovyx.net` →
+`http://127.0.0.1:8090`); token-only runs return 503 ("No ingress rules").
+
+### Rebuild from scratch (if a restore is ever impossible)
+
+`ops/rebuild_joyai.sh` + `ops/rebuild_joyai_part2.sh` + `ops/rebuild_joyai_part3.sh`
+follow the upstream `DEPLOYMENT.md` RTX 5090 path. Gotchas found in practice:
+
+- The Lium image pins torch 2.12 via `/etc/pip.conf` — set `PIP_CONFIG_FILE=/dev/null`.
+- Do not use `set -u`: the cuda-nvcc conda activate script references unset
+  variables and kills the script.
+- `hf download` `--include "vae/*"` glob syntax fails ("File not found ...
+  vae/%2A"); pass explicit file paths instead.
+- First boot after a *cold* volume is very slow (CUDA kernel autotune + 48 GB
+  weights over an encrypted mount). Restores carry the warm compile cache.
 
 After the rebuild you still need, manually:
 
