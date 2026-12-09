@@ -13,6 +13,22 @@ Previous backups: `d3c1ec89` (2026-12-07, FULL 63.7 GB) still valid; the
 pre-teardown `d574092c` (2026-12-04) **expired and is unrecoverable** — Lium
 refuses restores from non-completed backups.
 
+### Manual R2 snapshots (independent of Lium)
+
+Bucket `moonlight-pod-backups` holds two split-tarball snapshots of the
+**original 2026-12-03 pod** (pre-rebuild), pushed manually during initial
+setup — not by Lium:
+
+| Snapshot | Uploaded (UTC) | Size | Parts |
+|---|---|---|---|
+| `20261203T172926Z/` | 2026-12-03 17:29 | 47.79 GB | 12 |
+| `20261203T184400Z/` (`LATEST`) | 2026-12-03 18:44 | 47.80 GB | 12 |
+
+≈95.6 GB total (what the Cloudflare dashboard shows). Contents are the old
+pod, not the current restored one — for the current state use Lium backup
+`d709e889`. Each snapshot has `manifest.json` + `SHA256SUMS`; restore =
+download parts, `cat part-* | tar x`, verify sums.
+
 ## Current pod (restored, 2026-12-09)
 
 | Field | Value |
