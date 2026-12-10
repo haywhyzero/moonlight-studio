@@ -41,6 +41,8 @@ class VoiceEngineManager {
   VoiceEngine? _engine;
   bool _failed = false;
   String? _warning;
+  Future<void>? _deferred;
+  bool _deferredCancelled = false;
 
   /// The engine currently owned by the session, even if it has since failed.
   /// Kept so [dispose] can still close its worker/process.
@@ -83,6 +85,51 @@ class VoiceEngineManager {
     }
   }
 
+  /// Starts the engine's initialization in the background and returns at
+  /// once. Studio startup must not block on multi-minute model loads
+  /// (MeanVC2 on CPU can take minutes), so the microphone runs as raw
+  /// passthrough until the engine reports ready, then it takes over.
+  /// A failure only sets the passthrough warning; the session never dies.
+  Future<void> startDeferred(
+    VoiceEngine engine,
+    EngineConfig config,
+  ) {
+    if (_engine != null || _deferred != null) {
+      _warning = 'A voice engine is already active (${_engine?.id ?? 'loading'}). '
+          'Only one voice engine may process the microphone at a time.';
+      return Future.value();
+    }
+
+    _deferredCancelled = false;
+    final future = () async {
+      try {
+        await engine.initialize(config);
+        if (_deferredCancelled) {
+          // Stopped while the model was loading: do not take over.
+          await engine.dispose();
+          return;
+        }
+        _engine = engine;
+        _failed = false;
+        _warning = null;
+        SessionLog.write(
+          'voice',
+          'deferred engine ready (${engine.id})',
+        );
+      } catch (error) {
+        if (!_deferredCancelled) {
+          _warning = 'Voice conversion unavailable: $error. '
+              'Microphone audio will pass through unprocessed.';
+        }
+        try {
+          await engine.dispose();
+        } catch (_) {}
+      }
+    }();
+    _deferred = future;
+    return future;
+  }
+
   Future<VoiceEngineProcess> process(AudioFrame input) async {
     final engine = _engine;
     if (engine == null || _failed) return VoiceEngineProcess(input);
@@ -112,6 +159,16 @@ class VoiceEngineManager {
   }
 
   Future<void> dispose() async {
+    // A warm-up still loading models must not outlive the session: cancel
+    // the takeover and let initialize() finish so its dispose can run.
+    _deferredCancelled = true;
+    final deferred = _deferred;
+    _deferred = null;
+    if (deferred != null) {
+      try {
+        await deferred;
+      } catch (_) {}
+    }
     final engine = _engine;
     _engine = null;
     _failed = false;

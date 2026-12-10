@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +16,15 @@ AudioFrame _frame() => AudioFrame(
     );
 
 class _TestVoiceEngine implements VoiceEngine {
-  _TestVoiceEngine({this.failInitialize = false, this.failProcess = false});
+  _TestVoiceEngine({
+ this.failInitialize = false,
+ this.failProcess = false,
+ this.initializeGate,
+ });
+
+  /// When set, initialize() waits on this gate so tests can observe the
+  /// passthrough window while the model is still "loading".
+  final Completer<void>? initializeGate;
 
   final bool failInitialize;
   final bool failProcess;
@@ -41,6 +50,7 @@ class _TestVoiceEngine implements VoiceEngine {
   @override
   Future<void> initialize(EngineConfig config) async {
     initializeCalls++;
+    if (initializeGate != null) await initializeGate!.future;
     if (failInitialize) throw StateError('model missing');
   }
 
@@ -143,7 +153,54 @@ void main() {
       expect(engine.processCalls, 1);
     });
 
-    test('a failed engine is still stopped and disposed at teardown', () async {
+    test('deferred warm-up passes through until the engine is ready', () async {
+ final manager = VoiceEngineManager();
+ final gate = Completer<void>();
+ final engine = _TestVoiceEngine(initializeGate: gate);
+
+ final warming = manager.startDeferred(engine, const EngineConfig());
+
+ // Startup does not wait: the microphone stays on passthrough while the
+ // model is still loading.
+ final input = _frame();
+ final passthrough = await manager.process(input);
+ expect(identical(passthrough.frame, input), isTrue);
+ expect(manager.engine, isNull);
+ expect(manager.warning, isNull);
+
+ gate.complete();
+ await warming;
+ expect(manager.engine, same(engine));
+ expect(manager.isProcessing, isTrue);
+ expect(manager.warning, isNull);
+});
+
+test('deferred warm-up failure only sets the passthrough warning', () async {
+ final manager = VoiceEngineManager();
+ final engine = _TestVoiceEngine(failInitialize: true);
+
+ await manager.startDeferred(engine, const EngineConfig());
+
+ expect(manager.engine, isNull);
+ expect(manager.isProcessing, isFalse);
+ expect(manager.warning, contains('Voice conversion unavailable'));
+ expect(engine.disposeCalls, 1);
+});
+
+test('dispose cancels a warm-up that is still initializing', () async {
+ final manager = VoiceEngineManager();
+ final engine = _TestVoiceEngine();
+ final warming = manager.startDeferred(engine, const EngineConfig());
+
+ await manager.dispose();
+ await warming;
+
+ expect(manager.engine, isNull);
+ expect(manager.isProcessing, isFalse);
+ expect(engine.disposeCalls, 1);
+});
+
+test('a failed engine is still stopped and disposed at teardown', () async {
       final manager = VoiceEngineManager();
       final engine = _TestVoiceEngine(failProcess: true);
       await manager.start(engine, const EngineConfig());

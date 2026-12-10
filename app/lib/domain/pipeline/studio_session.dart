@@ -279,18 +279,21 @@ class StudioSession {
       await _lipSyncEngine?.initialize(_settingsFor(config.lipSyncEngineId!));
       // Voice is optional. A Seed-VC worker that is missing a model, a GPU,
       // or its Python environment must degrade to raw microphone passthrough
-      // instead of taking the video pipeline down with it.
+      // instead of taking the video pipeline down with it. Model loads can
+      // take minutes (MeanVC2 on CPU), so the engine warms up in the
+      // background: the microphone runs as passthrough until it is ready.
       final voice = registry.getVoiceEngine(config.voiceEngineId);
       if (voice == null) {
-        _voice.setWarning(
-          'Voice engine "${config.voiceEngineId}" is not registered. '
-          'Microphone audio will pass through unprocessed.',
-        );
+          _voice.setWarning(
+              'Voice engine "${config.voiceEngineId}" is not registered. '
+              'Microphone audio will pass through unprocessed.',
+          );
       } else {
-        await _voice.start(
-          voice,
-          _settingsFor(config.voiceEngineId),
-        );
+          unawaited(
+              _voice
+                  .startDeferred(voice, _settingsFor(config.voiceEngineId))
+                  .then((_) => _reportVoiceState()),
+          );
       }
 
       onStartupStage?.call('Connecting virtual camera...');
