@@ -91,6 +91,38 @@ var
   DeleteModels: Boolean;
   DeleteSettings: Boolean;
 
+// The uninstall is administrative: it must stop everything Moonlight
+// spawned before any file is removed. Without this, an orphaned Python
+// voice worker or FFmpeg capture keeps running after the uninstall (and
+// can hold locks on files being deleted). PrepareToInstall runs before
+// the uninstall starts, for both interactive and silent uninstalls.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+ ResultCode: Integer;
+begin
+ // Kill the app and its whole process tree (FFmpeg children included).
+ Exec(ExpandConstant('{cmd}'),
+  '/C taskkill /F /IM {#AppExeName} /T', '', SW_HIDE,
+  ewWaitUntilTerminated, ResultCode);
+
+ // Kill Python workers and portable-runtime processes whose command line
+ // or executable path belongs to Moonlight, wherever they run from:
+ // staged workers under {app}\python\workers, user-checkout venvs running
+ // those scripts, and anything under {localappdata}\Moonlight Studio\engines.
+ Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+ '-NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | '
+ + 'Where-Object { $_.ExecutablePath -like ''*Moonlight Studio\engines*'' '
+ + '-or ($_.Name -like ''python*'' -and ( '
+ + '$_.CommandLine -like ''*python\workers*'' '
+ + '-or $_.CommandLine -like ''*python/workers*'' )) } | '
+ + 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force '
+ + '-ErrorAction SilentlyContinue }"', '', SW_HIDE,
+ ewWaitUntilTerminated, ResultCode);
+
+ Result := '';
+end;
+
+
 function DirectorySizeBytes(const Folder: String): Int64;
 var
   FindRec: TFindRec;
