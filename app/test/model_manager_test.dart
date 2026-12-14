@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moonlight_studio/features/models/model_catalog.dart';
 import 'package:moonlight_studio/features/models/model_installer.dart';
 import 'package:moonlight_studio/features/models/model_providers.dart';
+import 'package:moonlight_studio/infrastructure/runtime/runtime_paths.dart';
 
 void main() {
   late Directory temp;
@@ -244,6 +245,51 @@ void main() {
     expect(status.installed, isTrue);
     expect(status.external, isTrue);
     expect(status.path, external.path);
+  });
+
+  test('inspect recognises a Python runtime left in a wrapper folder',
+      () async {
+    final catalog = ModelCatalog.fromJsonString(
+      File('assets/models/catalog.json').readAsStringSync(),
+    );
+    final entry = catalog.entries.firstWhere((e) => e.id == 'python-runtime');
+    final python = File(
+      '${engines.path}${Platform.pathSeparator}python-runtime'
+      '${Platform.pathSeparator}python-3.11.18${Platform.pathSeparator}python.exe',
+    )
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('');
+    expect(
+      findManagedPythonExecutable(enginesRoot: engines, windows: true),
+      python.path,
+    );
+    // The bare catalog verify check (python.exe at the install root) fails
+    // for this layout; the finder is what the controller consults.
+    expect(
+      (await ModelInstaller(enginesRoot: engines).inspect(entry)).installed,
+      isFalse,
+    );
+    expect(entry.id, 'python-runtime');
+  });
+
+  test('inspect recognises FFmpeg left in the essentials_build wrapper',
+      () async {
+    final catalog = ModelCatalog.fromJsonString(
+      File('assets/models/catalog.json').readAsStringSync(),
+    );
+    final entry = catalog.entries.firstWhere((e) => e.id == 'ffmpeg');
+    final ffmpeg = File(
+      '${engines.path}${Platform.pathSeparator}ffmpeg'
+      '${Platform.pathSeparator}ffmpeg-9.1-essentials_build'
+      '${Platform.pathSeparator}bin${Platform.pathSeparator}ffmpeg.exe',
+    )
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('');
+    expect(
+      findManagedFfmpegExecutable(enginesRoot: engines, windows: true),
+      ffmpeg.path,
+    );
+    expect(entry.installDir, 'ffmpeg');
   });
 
   test('rejects a checksum mismatch before touching the install folder',

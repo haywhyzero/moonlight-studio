@@ -85,6 +85,41 @@ def _log(message: str) -> None:
     print(f"[meanvc2_worker] {message}", flush=True)
 
 
+def _torch_thread_count(config: dict) -> int:
+    """Torch threads for CPU inference, capped so the app UI stays responsive.
+
+    MeanVC2's upstream ``VCRunner.__init__`` runs ``torch.set_num_threads(1)``
+    unconditionally, which pins both the (multi-minute) model load and every
+    realtime block to one core. Default to a conservative 4 threads.
+    ``MOONLIGHT_TORCH_THREADS`` (or the ``torchThreads`` init config)
+    overrides it; 1 reproduces upstream.
+    """
+    raw = config.get("torchThreads") if isinstance(config, dict) else None
+    if raw is None:
+        raw = os.environ.get("MOONLIGHT_TORCH_THREADS", "")
+    try:
+        threads = int(raw)
+    except (TypeError, ValueError):
+        threads = 4
+    return max(1, min(threads, os.cpu_count() or 1))
+
+
+def _apply_torch_threads(config: dict) -> int:
+    threads = _torch_thread_count(config)
+    try:
+        import torch
+
+        torch.set_num_threads(threads)
+        try:
+            torch.set_num_interop_threads(max(1, min(threads, os.cpu_count() or 1)))
+        except RuntimeError:
+            pass  # inter-op pool already started; intra-op is what matters
+    except Exception:  # noqa: BLE001 - torch import failure surfaces later
+        pass
+    _log(f"torch threads={threads}")
+    return threads
+
+
 def _int(config: dict, key: str, fallback: int) -> int:
     try:
         return int(config.get(key, fallback))
@@ -231,14 +266,43 @@ def build_converter(config: dict) -> StreamingConverter:
             + "` in that checkout."
         )
 
+    _apply_torch_threads(config)
     module = _load_meanvc2_module(repo_path)
     try:
         # CPU-only by policy. The upstream runtime supports this path.
-        vc = module.VCRunner(
+        # VCRunner.__init__ forces torch.set_num_threads(1); emit our own
+        # progress marker so the app log shows where a cold first load is.
+        _log(f"loading model={model} (cold load may take minutes)")
+        # Upstream __init__ calls torch.set_num_threads(1) before the
+        # expensive speaker-embedding extraction, so re-applying after
+        # construction is too late for the load itself. Pin its call to
+        # our budget for the duration of construction, then restore.
+        budget = _torch_thread_count(config)
+        _restore_threads = None
+        try:
+            import torch as _torch
+
+            _orig_set = _torch.set_num_threads
+            _torch.set_num_threads = lambda _n: _orig_set(budget)  # noqa: ARG005
+            _restore_threads = _orig_set
+        except Exception:  # noqa: BLE001 - fall back to post-init re-apply
+            _restore_threads = None
+        try:
+            vc = module.VCRunner(
             target_wav=reference_path,
             device="cpu",
             model=model,
         )
+        # Re-apply: upstream pinned threads to 1 inside __init__.
+            _apply_torch_threads(config)
+        finally:
+            if _restore_threads is not None:
+                try:
+                    import torch as _torch2
+
+                    _torch2.set_num_threads = _restore_threads
+                except Exception:  # noqa: BLE001
+                    pass
     except Exception as error:  # noqa: BLE001 - reported to the app
         raise RuntimeError(f"MeanVC2 could not load its models: {error}") from error
 
@@ -406,6 +470,13 @@ async def main(port: int) -> None:
         "127.0.0.1",
         port,
         max_size=MAX_SOCKET_BYTES,
+        # Cold model load runs CPU-bound in a worker thread and starves
+        # the event loop's GIL share for minutes; a 20s keepalive ping
+        # test then looks like a hung worker and the client drops the
+        # session. The app's own "ping" message and process liveness
+        # are the real health signals.
+        ping_interval=None,
+        ping_timeout=None,
     ):
         # READY means "the socket accepts connections". Model loading happens
         # on init so a multi-GB checkpoint does not look like a hung process.

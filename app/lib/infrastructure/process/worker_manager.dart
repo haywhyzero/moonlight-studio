@@ -162,6 +162,15 @@ class WorkerManager {
         startDirectory: _searchDirectory,
       );
 
+  static bool _isPythonInterpreter(String executable) {
+    final name = executable.replaceAll('\\', '/').split('/').last.toLowerCase();
+    return name == 'python' ||
+        name == 'python3' ||
+        name == 'python.exe' ||
+        name == 'python3.exe' ||
+        (name.startsWith('python3.') && name.endsWith('.exe'));
+  }
+
   Stream<WorkerState> get stateChanges => _stateController.stream;
   WorkerState get state => _state;
 
@@ -225,7 +234,13 @@ class WorkerManager {
     while (_recentLog.length > 15) {
       _recentLog.removeFirst();
     }
-    SessionLog.write(workerName, trimmed);
+    // SessionLog uses synchronous file IO on the UI isolate; it is
+    // tiny per line, but a worker spewing progress (tqdm, JIT traces)
+    // during a cold multi-minute load can add up. Skip lines that are
+    // pure progress-bar churn (carriage-return updates, === bars).
+    if (trimmed.length < 240 && !trimmed.contains('\r')) {
+      SessionLog.write(workerName, trimmed);
+    }
     // ignore: avoid_print
     print('[$workerName] $trimmed');
   }
@@ -272,10 +287,29 @@ class WorkerManager {
       'MOONLIGHT_WORKER_TOKEN': _authToken,
     };
 
+    // '-u' forces unbuffered stdout/stderr. Several workers (MeanVC2's
+    // upstream run_rt.py in particular) use bare print() without
+    // flush=True; with a pipe instead of a console Python block-buffers
+    // those lines, so progress and even READY/LOADING_MODEL state lines
+    // only appear at exit or when the buffer fills (seen as
+    // 'stops at state -> starting' on a cold machine). Force unbuffered
+    // via both argv and env for safety.
+    final pythonExecutableResolved = _resolvePythonExecutable();
+    final pythonArguments = <String>[
+      if (_isPythonInterpreter(pythonExecutableResolved)) '-u',
+      script,
+      '--port',
+      '$port',
+      ...processArguments,
+    ];
     _process = await Process.start(
-      _resolvePythonExecutable(),
-      [script, '--port', '$port', ...processArguments],
-      environment: workerEnvironment,
+      pythonExecutableResolved,
+      pythonArguments,
+      environment: <String, String>{
+        ...workerEnvironment,
+        if (!workerEnvironment.containsKey('PYTHONUNBUFFERED'))
+          'PYTHONUNBUFFERED': '1',
+      },
     );
 
     _process!.stdout

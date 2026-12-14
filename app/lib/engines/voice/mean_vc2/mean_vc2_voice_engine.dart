@@ -136,7 +136,21 @@ class MeanVc2VoiceEngine implements VoiceEngine, VoiceEngineProbe {
       config.getOr<String>('pythonExecutable', 'python'),
       'meanvc2',
     );
-    final environment = <String, String>{'MOONLIGHT_MEANVC2_REPO': repoPath};
+    // Torch thread budget. MeanVC2's upstream VCRunner forces
+    // torch.set_num_threads(1), pinning the whole cold load and every
+    // realtime block to one core -- that is the multi-minute (and on a
+    // cold machine, seemingly hung) load. The worker re-applies this
+    // after upstream init. Capped at 4: more threads buy little on the
+    // small realtime blocks and would starve the UI isolate / capture
+    // pipeline of cores.
+    final torchThreads = config.getOr<int>('torchThreads', 0);
+    final threadBudget = torchThreads > 0 ? torchThreads : 4;
+    final environment = <String, String>{
+      'MOONLIGHT_MEANVC2_REPO': repoPath,
+      'MOONLIGHT_TORCH_THREADS': '$threadBudget',
+      'OMP_NUM_THREADS': '$threadBudget',
+      'MKL_NUM_THREADS': '$threadBudget',
+    };
     final rawEnvironment = config.get<Map>('environment');
     if (rawEnvironment != null) {
       for (final entry in rawEnvironment.entries) {
@@ -155,7 +169,10 @@ class MeanVc2VoiceEngine implements VoiceEngine, VoiceEngineProbe {
     await _worker!.start();
     // The worker prints READY once its localhost socket is listening; the
     // multi-GB model load happens after `init`.
-    await _worker!.waitUntilReady(timeout: const Duration(minutes: 2));
+    // Cold first-run (torch import, JIT archive extraction, antivirus
+    // scan of fresh .pt files) can exceed two minutes on a machine with
+    // no cache; the model-load timeout below is the real budget.
+    await _worker!.waitUntilReady(timeout: const Duration(minutes: 5));
 
     _ipc = WorkerIpcClient(port: port, authToken: _worker!.authToken);
     await _ipc!.connect(
@@ -181,18 +198,36 @@ class MeanVc2VoiceEngine implements VoiceEngine, VoiceEngineProbe {
       },
     });
 
+    // Cold first load on a machine with no torch/JIT cache is far
+    // slower than a warm one: JIT archive extraction, speaker-
+    // embedding compute and AV scans of multi-GB checkpoints. 30
+    // minutes matches the deferred-start contract -- the studio is
+    // already live on passthrough, so a long load only delays
+    // conversion, it must not error the engine out.
     final loadTimeout = Duration(
-      milliseconds: config.getOr<int>('modelLoadTimeoutMs', 900000),
+      milliseconds: config.getOr<int>('modelLoadTimeoutMs', 1800000),
     );
+    // Heartbeat while waiting so a slow cold load is visible instead
+    // of looking like a frozen app.
+    final loadWatch = Stopwatch()..start();
+    final loadBeat = Timer.periodic(const Duration(seconds: 30), (_) {
+      SessionLog.write(
+        'meanvc2',
+        'still loading model (${loadWatch.elapsed.inSeconds}s)',
+      );
+    });
     try {
       await ready.future.timeout(loadTimeout);
+      loadBeat.cancel();
     } on TimeoutException {
+      loadBeat.cancel();
       await dispose();
       throw StateError(
         'MeanVC2 did not finish loading within ${loadTimeout.inMinutes} '
         'minutes. Check the worker log for missing checkpoints.',
       );
     } catch (_) {
+      loadBeat.cancel();
       await dispose();
       rethrow;
     }
@@ -279,7 +314,16 @@ class MeanVc2VoiceEngine implements VoiceEngine, VoiceEngineProbe {
     // degrade the engine before it is ever given any audio.
     final reference = _lastResultAt ?? _lastInputAt;
     if (reference == null) return false;
-    return now.difference(reference) > const Duration(seconds: 10);
+    final silentFor = now.difference(reference);
+    // Cold first result: the worker needs priming blocks, and on a
+    // machine still extracting JIT archives / scanning checkpoints
+    // the first real block can take far longer than steady-state.
+    // Give the first result a generous grace period; after any
+    // result has arrived the 10s steady-state watchdog applies.
+    final limit = _lastResultAt == null
+        ? const Duration(seconds: 90)
+        : const Duration(seconds: 10);
+    return silentFor > limit;
   }
 
   @override

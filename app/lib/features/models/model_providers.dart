@@ -4,6 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/settings/settings_providers.dart';
 import '../../infrastructure/runtime/python_environment.dart';
+import '../../infrastructure/runtime/runtime_paths.dart'
+    show
+        findBundledFfmpegExecutable,
+        findManagedFfmpegExecutable,
+        findManagedPythonExecutable;
 import '../../infrastructure/runtime/sound_device_probe.dart';
 import '../../infrastructure/runtime/system_python.dart';
 import 'model_catalog.dart';
@@ -475,17 +480,65 @@ class ModelManagerController extends StateNotifier<ModelManagerState> {
     if (detected != null) return detected;
     final status =
         await _installer.inspect(entry, configuredPath: _configuredPath(entry));
-    if (status.installed || entry.id != 'python-runtime') return status;
+    if (status.installed) return status;
     // The portable runtime entry is also satisfied by an installed system
     // Python. The per-engine setup still enforces each engine's version range.
-    final python = await _ref.read(systemPythonFinderProvider).findAny();
-    if (python == null) return status;
-    return ModelEntryStatus(
-      installed: true,
-      managed: false,
-      path: python.executable,
-      version: python.version,
-    );
+    if (entry.id == 'python-runtime') {
+      final managed = findManagedPythonExecutable(
+        enginesRoot: _ref.read(modelEnginesRootProvider),
+      );
+      if (managed != null) {
+        return ModelEntryStatus(
+          installed: true,
+          managed: true,
+          path: managed,
+          version: entry.version,
+        );
+      }
+      final python = await _ref.read(systemPythonFinderProvider).findAny();
+      if (python == null) return status;
+      return ModelEntryStatus(
+        installed: true,
+        managed: false,
+        path: python.executable,
+        version: python.version,
+      );
+    }
+    if (entry.id == 'ffmpeg') {
+      // The catalog `verify` check only accepts the bin/ layout. An
+      // extraction that left the essentials_build wrapper in place, a
+      // bundled copy beside the app, or an ffmpeg already on PATH all
+      // satisfy the app at runtime, so report them as installed too.
+      final root = _ref.read(modelEnginesRootProvider);
+      final managed = findManagedFfmpegExecutable(enginesRoot: root);
+      if (managed != null) {
+        return ModelEntryStatus(
+          installed: true,
+          managed: true,
+          path: managed,
+          version: entry.version,
+        );
+      }
+      final bundled = findBundledFfmpegExecutable();
+      if (bundled != null) {
+        return ModelEntryStatus(
+          installed: true,
+          managed: false,
+          path: bundled,
+          version: entry.version,
+        );
+      }
+      final onPath = await _whereOnPath('ffmpeg.exe');
+      if (onPath != null) {
+        return ModelEntryStatus(
+          installed: true,
+          managed: false,
+          path: onPath,
+          version: entry.version,
+        );
+      }
+    }
+    return status;
   }
 
   String? _configuredPath(ModelEntry entry) {
@@ -563,4 +616,25 @@ bool _isInside(String value, String directory) {
   if (path == root) return true;
   final prefix = root.endsWith('\\') ? root : '$root\\';
   return path.startsWith(prefix);
+}
+
+/// First `ffmpeg.exe` reachable on PATH, or null. Uses `where.exe` so a
+/// winget/system install counts even when this process predates it.
+Future<String?> _whereOnPath(String executable) async {
+  try {
+    final result = await Process.run(
+      'where.exe',
+      [executable],
+      stdoutEncoding: const SystemEncoding(),
+      stderrEncoding: const SystemEncoding(),
+    ).timeout(const Duration(seconds: 6));
+    if (result.exitCode != 0) return null;
+    for (final line in result.stdout.toString().split(RegExp(r'\r?\n'))) {
+      final trimmed = line.trim();
+      if (trimmed.isNotEmpty) return trimmed;
+    }
+  } catch (_) {
+    // A failed probe just means "not found on PATH".
+  }
+  return null;
 }

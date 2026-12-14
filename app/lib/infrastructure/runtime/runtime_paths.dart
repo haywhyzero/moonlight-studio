@@ -56,13 +56,19 @@ String? findManagedPythonExecutable({
   final isWindows = windows ?? Platform.isWindows;
   final names = isWindows ? const ['python.exe'] : const ['python3', 'python'];
   final root = (enginesRoot ?? defaultEnginesRoot()).path;
-  return _firstExistingFile([
-    for (final base in [
-      _join(root, 'python-runtime'),
-      _join(_join(root, 'python-runtime'), 'python'),
-    ])
+  final installRoot = _join(root, 'python-runtime');
+  final direct = _firstExistingFile([
+    for (final base in [installRoot, _join(installRoot, 'python')])
       for (final name in names) _join(base, name),
   ]);
+  if (direct != null) return direct;
+  // Bounded fallback: one wrapper folder below the install root. The
+  // python-build-standalone archive nests python.exe inside a versioned
+  // python/ folder; when extraction leaves that wrapper in place (the
+  // archive also contained a stray file, so stripRoot could not flatten
+  // it) the interpreter still lives one level down under the folder name.
+  return _firstExistingFileInSubfolders(
+      installRoot, names, const ['', 'python']);
 }
 
 /// A Python runtime bundled beside the app, if the setup ships one.
@@ -100,10 +106,17 @@ String? findManagedFfmpegExecutable({
   final isWindows = windows ?? Platform.isWindows;
   final names = isWindows ? const ['ffmpeg.exe'] : const ['ffmpeg'];
   final root = _join((enginesRoot ?? defaultEnginesRoot()).path, 'ffmpeg');
-  return _firstExistingFile([
+  final direct = _firstExistingFile([
     for (final base in [root, _join(root, 'bin')])
       for (final name in names) _join(base, name),
   ]);
+  if (direct != null) return direct;
+  // Bounded fallback: one wrapper folder below the install root. Gyan.builds
+  // extract to ffmpeg-<version>-essentials_build/bin/ffmpeg.exe; when
+  // extraction leaves that wrapper in place (the archive also contained a
+  // stray file, so stripRoot could not flatten it) the binary still lives
+  // one level down.
+  return _firstExistingFileInSubfolders(root, names, const ['', 'bin']);
 }
 
 /// An FFmpeg shipped beside the app, if the setup bundles one.
@@ -268,6 +281,33 @@ String _joinAll(List<String> parts) => parts.reduce(_join);
 String? _firstExistingFile(Iterable<String> candidates) {
   for (final candidate in candidates) {
     if (File(candidate).existsSync()) return candidate;
+  }
+  return null;
+}
+
+/// First existing <root>/<subdir>[/<leaf>]/<name> file, keeping the search
+/// to one folder of nesting so a large install tree is never scanned fully.
+String? _firstExistingFileInSubfolders(
+  String root,
+  List<String> names,
+  List<String> leaves,
+) {
+  final directory = Directory(root);
+  if (!directory.existsSync()) return null;
+  try {
+    for (final entry in directory.listSync(followLinks: false)) {
+      if (entry is! Directory) continue;
+      final found = _firstExistingFile([
+        for (final leaf in leaves)
+          for (final name in names)
+            leaf.isEmpty
+                ? _join(entry.path, name)
+                : _join(_join(entry.path, leaf), name),
+      ]);
+      if (found != null) return found;
+    }
+  } catch (_) {
+    return null;
   }
   return null;
 }

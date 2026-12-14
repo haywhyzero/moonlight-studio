@@ -119,6 +119,50 @@ void main() {
     );
   });
 
+  test('finds a portable Python inside a versioned wrapper folder', () {
+    final python = _touch(
+      _join(
+        _join(
+          _join(engines.path, 'python-runtime'),
+          'python-3.11.18+20261201',
+        ),
+        'python.exe',
+      ),
+    );
+    expect(
+      findManagedPythonExecutable(enginesRoot: engines, windows: true),
+      python,
+    );
+  });
+
+  test('finds FFmpeg inside the essentials_build wrapper folder', () {
+    final ffmpeg = _touch(
+      _join(
+        _join(
+          _join(
+            engines.path,
+            'ffmpeg',
+          ),
+          'ffmpeg-9.1-essentials_build',
+        ),
+        'bin${Platform.pathSeparator}ffmpeg.exe',
+      ),
+    );
+    expect(
+      findManagedFfmpegExecutable(enginesRoot: engines, windows: true),
+      ffmpeg,
+    );
+    expect(
+      resolveFfmpegExecutable(
+        'ffmpeg',
+        appDirectory: app,
+        enginesRoot: engines,
+        windows: true,
+      ),
+      ffmpeg,
+    );
+  });
+
   test('managedModelDirectory only reports folders that exist', () {
     expect(managedModelDirectory('liveportrait', enginesRoot: engines), isNull);
 

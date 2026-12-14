@@ -613,10 +613,10 @@ if ($cs -and $cs.TotalPhysicalMemory) { $ram = [math]::Round($cs.TotalPhysicalMe
       if (url == null || url.isEmpty) return false;
       return _openUrl(url);
     }
-    final script = action.type == RequirementActionType.installVbCable
-        ? _vbCableScript
-        : action.command;
     try {
+      if (action.type == RequirementActionType.installVbCable) {
+        return await _runVbCableInstaller();
+      }
       await Process.start(
         'cmd.exe',
         [
@@ -628,7 +628,7 @@ if ($cs -and $cs.TotalPhysicalMemory) { $ram = [math]::Round($cs.TotalPhysicalMe
           '-ExecutionPolicy',
           'Bypass',
           '-Command',
-          script,
+          action.command,
         ],
         mode: ProcessStartMode.detached,
       );
@@ -638,6 +638,33 @@ if ($cs -and $cs.TotalPhysicalMemory) { $ram = [math]::Round($cs.TotalPhysicalMe
       print('[requirements] could not start installer: $error');
       return false;
     }
+  }
+
+  /// Writes the VB-CABLE script to a temp .ps1 file and opens it in a new
+  /// PowerShell window.
+  ///
+  /// Passing the script inline through `cmd /c start ... -Command <script>`
+  /// corrupts it: cmd re-parses the argument list, the single-quoted
+  /// paths/URLs lose their quoting, and PowerShell ends up running nothing
+  /// (an empty terminal window). A file avoids every layer of quoting.
+  Future<bool> _runVbCableInstaller() async {
+    final scriptFile = File(
+      '${Directory.systemTemp.path}${Platform.pathSeparator}'
+      'moonlight-vbcable-install.ps1',
+    );
+    await scriptFile.writeAsString(_vbCableScript, flush: true);
+    await Process.start(
+      'powershell.exe',
+      [
+        '-NoExit',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        scriptFile.path,
+      ],
+      mode: ProcessStartMode.detached,
+    );
+    return true;
   }
 
   /// Downloads the official VB-CABLE package and opens its elevated setup.
@@ -661,8 +688,8 @@ if ($actual -ne $expectedZip) {
 }
 if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
 Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
-$setup = Get-ChildItem -LiteralPath $dir -Filter 'VBCABLE_Setup_x64.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-if (-not $setup) { $setup = Get-ChildItem -LiteralPath $dir -Filter 'VBCABLE_Setup.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 }
+$setup = Get-ChildItem -LiteralPath $dir -Recurse -Filter 'VBCABLE_Setup_x64.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $setup) { $setup = Get-ChildItem -LiteralPath $dir -Recurse -Filter 'VBCABLE_Setup.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 }
 if (-not $setup) { throw 'The VB-CABLE package did not contain its setup program.' }
 # Require a valid Authenticode signature before elevating (M16).
 $signature = Get-AuthenticodeSignature -LiteralPath $setup.FullName
