@@ -210,7 +210,7 @@ class _Sidebar extends ConsumerWidget {
                         ),
                         const SizedBox(height: 6),
                         const Text(
-                          'v1.0.0',
+                          AppVersion.label,
                           style: TextStyle(
                             fontSize: 10,
                             color: MoonlightPalette.textTertiary,

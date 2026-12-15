@@ -103,7 +103,9 @@ if (-not $SkipFlutterBuild) {
     Write-Host 'Building the Flutter Windows release...' -ForegroundColor Yellow
     Push-Location $app
     try {
-        & flutter build windows --release
+        # Bake the release version into the UI (AppVersion in branding.dart) so the
+# sidebar/About text can never drift from pubspec.yaml again.
+& flutter build windows --release "--dart-define=APP_VERSION=$Version"
         if ($LASTEXITCODE -ne 0) { throw 'flutter build windows failed.' }
     }
     finally { Pop-Location }
