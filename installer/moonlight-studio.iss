@@ -90,6 +90,50 @@ Type: files; Name: "{app}\*.log"
 var
   DeleteModels: Boolean;
   DeleteSettings: Boolean;
+  RestartRequested: Boolean;
+
+// Fresh-install settings reset: delete settings.json only, keep
+// license.json. Runs during install (CurStepChanged ssPostInstall) so an
+// upgrade/reinstall picks up new code defaults instead of stale persisted
+// values (e.g. old cloud width/fps/maxInFlightFrames). Silent installs and
+// upgrades alike: the user's activation is untouched either way.
+procedure DeleteSettingsFileOnly();
+var
+  Dirs: array[0..1] of String;
+  I: Integer;
+begin
+  Dirs[0] := ExpandConstant('{userappdata}\Aerovyx\Moonlight Studio');
+  Dirs[1] := ExpandConstant('{userappdata}\com.example\moonlight_studio');
+  for I := 0 to 1 do
+    if DirExists(Dirs[I]) then
+      DeleteFile(Dirs[I] + '\settings.json');
+end;
+
+// Ask (once) to restart Windows so any background Moonlight processes
+// (orphaned Python workers, FFmpeg captures, the virtual camera driver
+// registration) are fully torn down. Shown at the end of install AND
+// uninstall. Declining is fine: PrepareToInstall already killed the tree,
+// this is the belt-and-braces pass for anything that respawned.
+function AskRestartWindows(): Boolean;
+begin
+  Result := MsgBox(
+    '{#AppName} recommends restarting Windows now to make sure no ' +
+    'background process is left running (voice workers, capture ' +
+    'helpers, or the virtual camera).' + #13#10#13#10 +
+    'Restart now?',
+    mbConfirmation, MB_YESNO);
+  RestartRequested := Result;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    DeleteSettingsFileOnly();
+    if not WizardSilent() then
+      AskRestartWindows();
+  end;
+end;
 
 // The uninstall is administrative: it must stop everything Moonlight
 // spawned before any file is removed. Without this, an orphaned Python
@@ -238,7 +282,7 @@ begin
     SettingsCheck.Width := ScaleX(488);
     SettingsCheck.Height := ScaleY(24);
     SettingsCheck.Caption :=
-      'Delete settings and activation (this PC must be activated again)';
+      'Delete settings, including activation (this PC must be activated again). Reinstalls delete settings.json automatically but never license.json';
     SettingsCheck.Checked := False;
     SettingsCheck.Enabled := HaveSettings;
 
@@ -279,6 +323,16 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Root: String;
 begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    // Even if the user kept their settings folder, the old settings.json
+    // is stale by definition: uninstall + reinstall should start clean.
+    // license.json is deliberately left behind (activation survives).
+    DeleteSettingsFileOnly();
+    if not UninstallSilent() then
+      AskRestartWindows();
+  end;
+
   if CurUninstallStep <> usPostUninstall then
     Exit;
 

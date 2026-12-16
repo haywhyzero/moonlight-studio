@@ -57,6 +57,17 @@ class WorkerManager {
   bool _exited = false;
   final Queue<String> _recentLog = Queue<String>();
 
+  /// Rate limit for worker stdout/stderr → SessionLog. A cold MeanVC2 load
+  /// floods thousands of short progress lines; even buffered logging cannot
+  /// keep up, and the queue grows unbounded. State/error lines always pass;
+  /// everything else is capped (see [_log]). The dropped count is reported
+  /// once per second so the log stays honest about the gap.
+  static const Duration _logWindow = Duration(seconds: 1);
+  static const int _maxLogLinesPerWindow = 20;
+  int _logLinesThisWindow = 0;
+  int _logLinesDroppedThisWindow = 0;
+  DateTime? _logWindowStart;
+
   /// Per-launch bearer token shared with the worker (M12). Generated fresh
   /// on every start() so a token leaked by one run never outlives it, and
   /// passed to the worker through MOONLIGHT_WORKER_TOKEN. The IPC client
@@ -234,15 +245,49 @@ class WorkerManager {
     while (_recentLog.length > 15) {
       _recentLog.removeFirst();
     }
-    // SessionLog uses synchronous file IO on the UI isolate; it is
-    // tiny per line, but a worker spewing progress (tqdm, JIT traces)
-    // during a cold multi-minute load can add up. Skip lines that are
-    // pure progress-bar churn (carriage-return updates, === bars).
-    if (trimmed.length < 240 && !trimmed.contains('\r')) {
+    // Skip lines that are pure progress-bar churn (carriage-return updates,
+    // === bars). State/error lines always reach the session log; the rest is
+    // rate-limited so a flooding worker cannot stall the UI isolate (the
+    // original freeze: log tail stopped at `state -> starting`).
+    final isProgressChurn =
+        trimmed.length >= 240 || trimmed.contains('\r');
+    final isImportant = trimmed.startsWith('READY') ||
+        trimmed.startsWith('LOADING_MODEL') ||
+        trimmed.startsWith('DEGRADED') ||
+        trimmed.startsWith('PROCESSING') ||
+        trimmed.contains('Traceback') ||
+        trimmed.toLowerCase().contains('error');
+    if (!isProgressChurn && (isImportant || _withinLogBudget())) {
       SessionLog.write(workerName, trimmed);
     }
     // ignore: avoid_print
     print('[$workerName] $trimmed');
+  }
+
+  /// True while this worker is under its per-second session-log budget.
+  /// When a window rolls over with drops, one summary line is emitted first
+  /// so the gap is visible instead of silent.
+  bool _withinLogBudget() {
+    final now = DateTime.now();
+    final start = _logWindowStart;
+    if (start == null || now.difference(start) >= _logWindow) {
+      if (_logLinesDroppedThisWindow > 0) {
+        SessionLog.write(
+          workerName,
+          '…($_logLinesDroppedThisWindow log lines suppressed in '
+          'the last ${_logWindow.inSeconds}s)',
+        );
+      }
+      _logWindowStart = now;
+      _logLinesThisWindow = 0;
+      _logLinesDroppedThisWindow = 0;
+    }
+    if (_logLinesThisWindow >= _maxLogLinesPerWindow) {
+      _logLinesDroppedThisWindow++;
+      return false;
+    }
+    _logLinesThisWindow++;
+    return true;
   }
 
   /// `flutter run` executes with the app/ folder as the working directory,
