@@ -1,8 +1,27 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../../core/logging/session_log.dart';
 import '../../domain/models/joyai_config.dart';
 import 'joyai_transport.dart';
+
+/// Why [JoyAiFrameProcessor.canSend] refused a frame. Logged (summarized)
+/// so a `frames_in=0` session is diagnosable from the session log alone:
+/// the server only sees silence, never the app-side reason.
+enum DropReason {
+  /// No session begun yet (`beginSession` not called / already reset).
+  noSession,
+
+  /// Frame older than [JoyAiFrameProcessor.maxFrameAgeMs] at decision time.
+  stale,
+
+  /// In-flight window full (`sent - serverFramesIn >= maxInFlightFrames`).
+  backpressure,
+
+  /// Pacing interval since the previous send has not elapsed.
+  pacing,
+}
 
 /// Owns frame sequencing, pacing, and backpressure for one JoyAI session.
 ///
@@ -25,6 +44,11 @@ class JoyAiFrameProcessor {
   DateTime? _lastSentAt;
   String _sessionId = '';
 
+  /// Per-reason drop counters + last seen frame age, for diagnostics.
+  final Map<DropReason, int> _dropCounts = {for (final r in DropReason.values) r: 0};
+  int _lastFrameAgeMs = -1;
+  Timer? _dropLogTimer;
+
   JoyAiFrameProcessor({
     required this.transport,
     required this.config,
@@ -36,6 +60,12 @@ class JoyAiFrameProcessor {
   int get droppedFrames => _dropped;
   int get inFlight => math.max(0, _sent - _serverFramesIn);
 
+  /// Snapshot of per-reason drop counts (diagnostics/tests).
+  Map<DropReason, int> get dropCounts => Map.unmodifiable(_dropCounts);
+
+  /// Age (ms) of the most recently evaluated frame, or -1 if none.
+  int get lastFrameAgeMs => _lastFrameAgeMs;
+
   void beginSession(String sessionId) {
     _sessionId = sessionId;
     _nextSeq = 1;
@@ -43,33 +73,64 @@ class JoyAiFrameProcessor {
     _serverFramesIn = 0;
     _dropped = 0;
     _lastSentAt = null;
+    for (final r in DropReason.values) {
+      _dropCounts[r] = 0;
+    }
+    _lastFrameAgeMs = -1;
+    _dropLogTimer?.cancel();
+    _dropLogTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (_dropped > 0) {
+        SessionLog.write(
+          'joyai',
+          'frame drops: sent=$_sent dropped=$_dropped '
+          'inFlight=$inFlight serverIn=$_serverFramesIn '
+          'lastAge=${_lastFrameAgeMs}ms '
+          'reasons=${_dropCounts.entries.map((e) => '${e.key.name}=${e.value}').join(' ')}',
+        );
+      }
+    });
   }
 
-  /// Max age of a captured frame before it is dropped as stale (150 ms).
-  static const maxFrameAgeMs = 150;
+  void _recordDrop(DropReason reason) {
+    _dropped++;
+    _dropCounts[reason] = (_dropCounts[reason] ?? 0) + 1;
+  }
 
-  /// True when pacing and the server's in-flight budget both allow a send.
-  /// [captureMs] is the capture wall-clock (ms since epoch); frames older
-  /// than [maxFrameAgeMs] are expired so the wire never carries stale video
-  /// that would only add latency.
-  bool canSend({int? captureMs}) {
-    if (_sessionId.isEmpty) return false;
+  /// Max age of a captured frame before it is dropped as stale (300 ms).
+  ///
+  /// History: at 150 ms every frame was dropped on a loaded machine —
+  /// capture → motion tracking → avatar process already exceeds 150 ms
+  /// before the send decision, and minutes of `frames_in=0` followed.
+  /// 300 ms still sheds truly stale video without starving the wire.
+  static const maxFrameAgeMs = 300;
+
+  /// Why a send would be refused right now, or null if it may proceed.
+  /// [captureMs] is the capture wall-clock (ms since epoch).
+  DropReason? blockedReason({int? captureMs}) {
+    if (_sessionId.isEmpty) return DropReason.noSession;
     if (captureMs != null) {
       final age = _clock().millisecondsSinceEpoch - captureMs;
-      if (age > maxFrameAgeMs) return false;
+      _lastFrameAgeMs = age;
+      if (age > maxFrameAgeMs) return DropReason.stale;
     }
-    if (inFlight >= config.maxInFlightFrames) return false;
+    if (inFlight >= config.maxInFlightFrames) {
+      return DropReason.backpressure;
+    }
     final last = _lastSentAt;
-    if (last == null) return true;
+    if (last == null) return null;
     final interval = Duration(microseconds: (1000000 / config.fps).round());
-    return _clock().difference(last) >= interval;
+    return _clock().difference(last) >= interval ? null : DropReason.pacing;
   }
+
+  /// True when pacing, staleness, and the in-flight budget allow a send.
+  bool canSend({int? captureMs}) => blockedReason(captureMs: captureMs) == null;
 
   /// Sends `frame_meta` + JPEG bytes. Returns false when the frame was dropped
   /// by pacing/backpressure.
   bool submit(Uint8List jpeg, {required int captureMs}) {
-    if (!canSend(captureMs: captureMs)) {
-      _dropped++;
+    final blocked = blockedReason(captureMs: captureMs);
+    if (blocked != null) {
+      _recordDrop(blocked);
       return false;
     }
     final seq = _nextSeq++;
@@ -144,11 +205,17 @@ class JoyAiFrameProcessor {
   }
 
   void reset() {
+    _dropLogTimer?.cancel();
+    _dropLogTimer = null;
     _sessionId = '';
     _nextSeq = 1;
     _sent = 0;
     _serverFramesIn = 0;
     _dropped = 0;
     _lastSentAt = null;
+    for (final r in DropReason.values) {
+      _dropCounts[r] = 0;
+    }
+    _lastFrameAgeMs = -1;
   }
 }

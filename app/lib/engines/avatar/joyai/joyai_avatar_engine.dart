@@ -76,6 +76,15 @@ class JoyAiAvatarEngine implements AvatarEngine {
   int _binaryWithoutMeta = 0;
   final Set<String> _loggedSessionMismatch = <String>{};
 
+  /// Throttled drop-reason logging (<=1 line/sec).
+  DateTime? _lastDropLogAt;
+  int _dropsSinceLog = 0;
+
+  /// Last face-gate reason. Must stick: server sends waiting_face/
+  /// no_person then chunk_done ack; chunk_done publish used to erase
+  /// hint in ms. Cleared on accepted/output.
+  String? _gateMessage;
+
   @override
   String get id => engineId;
 
@@ -335,7 +344,8 @@ class JoyAiAvatarEngine implements AvatarEngine {
   void _handleText(Map<String, dynamic> message) {
     final type = message['type'];
     final sessionId = message['session_id'];
-    if (sessionId != null && _processor != null) {
+    final isGateHint = type == 'waiting_face' || type == 'no_person';
+    if (!isGateHint && sessionId != null && _processor != null) {
       final expected = _processor!.sessionId;
       if (sessionId.toString() != expected) {
         if (type is String && _loggedSessionMismatch.add(type)) {
@@ -361,9 +371,10 @@ class JoyAiAvatarEngine implements AvatarEngine {
       case 'chunk_start':
         _publish(
           JoyAiState.processing,
-          _status.message.isEmpty
-              ? 'Cloud is processing frames…'
-              : _status.message,
+          _gateMessage ??
+              (_status.message.isEmpty
+                  ? 'Cloud is processing frames…'
+                  : _status.message),
         );
       case 'chunk_done':
         _processor?.onChunkDone(message);
@@ -378,28 +389,27 @@ class JoyAiAvatarEngine implements AvatarEngine {
         }
         _publish(
           JoyAiState.processing,
-          'Cloud is processing frames…',
+          _gateMessage ?? 'Cloud is processing frames…',
         );
       case 'output_frame':
         _pendingOutputMeta = message;
       case 'accepted':
         _log('accepted');
+        _gateMessage = null;
         _publish(JoyAiState.processing, 'Cloud accepted the stream.');
       case 'waiting_face':
-        final reason = message['reason'] ?? 'no_face';
+        final reason = message['reason']?.toString() ?? 'no_face';
         _log('gate waiting_face reason=$reason '
             'sent=${_processor?.sentFrames ?? 0} received=$_receivedFrames');
-        _publish(
-          JoyAiState.processing,
-          'Waiting for a centred face ($reason).',
-        );
+        _gateMessage = _gateHint(reason);
+        _publish(JoyAiState.processing, _gateMessage!);
       case 'no_person':
-        _log('gate no_person sent=${_processor?.sentFrames ?? 0} '
+        final reason = message['reason']?.toString() ?? 'no_person';
+        _log(
+            'gate no_person reason=$reason sent=${_processor?.sentFrames ?? 0} '
             'received=$_receivedFrames');
-        _publish(
-          JoyAiState.processing,
-          'No person detected. Step back into frame.',
-        );
+        _gateMessage = _gateHint(reason);
+        _publish(JoyAiState.processing, _gateMessage!);
       case 'pe_running':
         _publish(
           JoyAiState.processing,
@@ -533,6 +543,7 @@ class JoyAiAvatarEngine implements AvatarEngine {
       );
       if (_disposed || _stopping || generation != _generation) return;
       _lastOutput = frame;
+      _gateMessage = null;
       _receivedFrames++;
       final capture = meta['t_capture_ms'];
       final latency = capture is num
@@ -651,12 +662,15 @@ class JoyAiAvatarEngine implements AvatarEngine {
     final processor = _processor;
     final transport = _transport;
     if (processor == null || transport == null) return fallback;
-    if (!processor.canSend(
+    final blocked = processor.blockedReason(
       captureMs: sourceFrame.timestamp.millisecondsSinceEpoch,
-    )) {
+    );
+    if (blocked != null) {
+      _logDrop(blocked.name, processor);
       return fallback;
     }
     if (_encodeInFlight) {
+      _logDrop('encode_busy', processor);
       return fallback;
     }
 
@@ -670,9 +684,11 @@ class JoyAiAvatarEngine implements AvatarEngine {
       );
       if (_stopping || _disposed) return fallback;
       // Encode may have taken >150 ms on a slow uplink/CPU: drop stale.
-      if (!processor.canSend(
+      final blockedAfter = processor.blockedReason(
         captureMs: sourceFrame.timestamp.millisecondsSinceEpoch,
-      )) {
+      );
+      if (blockedAfter != null) {
+        _logDrop('${blockedAfter.name}_post_encode', processor);
         return fallback;
       }
       processor.submit(
@@ -787,6 +803,48 @@ class JoyAiAvatarEngine implements AvatarEngine {
   /// Cloud-session diagnostics. The status stream is user-facing and drops
   /// detail; the session log keeps the exact server events, gate reasons, and
   /// close codes needed to tell an upstream problem from a transport problem.
+
+  /// Human-readable face-gate hint for a server reason code.
+  String _gateHint(String reason) {
+    switch (reason) {
+      case 'no_face':
+      case 'face_unavailable':
+        return 'No face detected \u2014 look at the camera.';
+      case 'too_close':
+        return 'Too close \u2014 move back a little.';
+      case 'off_center':
+        return 'Centre your face in frame.';
+      case 'settling':
+        return 'Hold still… centring your face.';
+      case 'no_person':
+        return 'No person detected. Step back into frame.';
+      case 'full_body_needed':
+        return 'Show your upper body in frame.';
+      case 'full_body_unavailable':
+        return 'Waiting for a centred face.';
+      default:
+        return 'Waiting for a centred face ($reason).';
+    }
+  }
+
+  /// Records a dropped frame with reason; <=1 summary line/sec.
+  void _logDrop(String reason, JoyAiFrameProcessor processor) {
+    _dropsSinceLog++;
+    final now = DateTime.now();
+    final last = _lastDropLogAt;
+    if (last != null && now.difference(last) < const Duration(seconds: 1)) {
+      return;
+    }
+    _lastDropLogAt = now;
+    final since = _dropsSinceLog;
+    _dropsSinceLog = 0;
+    _log(
+      'frame dropped reason=$reason (+${since - 1} more since last log) '
+      'sent=${processor.sentFrames} dropped=${processor.droppedFrames} '
+      'inFlight=${processor.inFlight} lastAge=${processor.lastFrameAgeMs}ms',
+    );
+  }
+
   void _log(String message) => SessionLog.write('joyai', message);
 
   static String _mimeFor(String path) {
