@@ -651,7 +651,11 @@ class JoyAiAvatarEngine implements AvatarEngine {
     final processor = _processor;
     final transport = _transport;
     if (processor == null || transport == null) return fallback;
-    if (!processor.canSend) return fallback;
+    if (!processor.canSend(
+      captureMs: sourceFrame.timestamp.millisecondsSinceEpoch,
+    )) {
+      return fallback;
+    }
     if (_encodeInFlight) {
       return fallback;
     }
@@ -662,9 +666,15 @@ class JoyAiAvatarEngine implements AvatarEngine {
         sourceFrame,
         targetWidth: config.width,
         targetHeight: config.height,
-        quality: 82,
+        quality: 50,
       );
       if (_stopping || _disposed) return fallback;
+      // Encode may have taken >150 ms on a slow uplink/CPU: drop stale.
+      if (!processor.canSend(
+        captureMs: sourceFrame.timestamp.millisecondsSinceEpoch,
+      )) {
+        return fallback;
+      }
       processor.submit(
         jpeg,
         captureMs: sourceFrame.timestamp.millisecondsSinceEpoch,

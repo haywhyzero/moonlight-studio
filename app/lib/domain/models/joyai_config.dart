@@ -34,13 +34,13 @@ class JoyAiConfig {
     this.autoReconnect = true,
     this.maxReconnectAttempts = 5,
     this.reconnectDelay = const Duration(seconds: 3),
-    this.width = 840,
-    this.height = 480,
-    this.fps = 24,
-    this.outputQuality = 60,
+    this.width = 640,
+    this.height = 360,
+    this.fps = 15,
+    this.outputQuality = 50,
     this.detectionMode = 'near',
     this.promptEnhancement = false,
-    this.maxInFlightFrames = 12,
+    this.maxInFlightFrames = 40,
     this.mockMode = false,
   });
 
@@ -79,13 +79,13 @@ class JoyAiConfig {
         maxReconnectAttempts: _int(values['maxReconnectAttempts'], 5),
         reconnectDelay:
             Duration(milliseconds: _int(values['reconnectDelayMs'], 3000)),
-        width: _int(values['width'], 840),
-        height: _int(values['height'], 480),
-        fps: _int(values['fps'], 24),
-        outputQuality: _int(values['outputQuality'], 60),
+        width: _int(values['width'], 640),
+        height: _int(values['height'], 360),
+        fps: _int(values['fps'], 15),
+        outputQuality: _int(values['outputQuality'], 50),
         detectionMode: _string(values['detectionMode']) ?? 'near',
         promptEnhancement: _bool(values['promptEnhancement'], false),
-        maxInFlightFrames: _int(values['maxInFlightFrames'], 12),
+        maxInFlightFrames: _int(values['maxInFlightFrames'], 40),
         mockMode: _bool(values['mockMode'], false),
       );
 

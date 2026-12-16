@@ -45,9 +45,19 @@ class JoyAiFrameProcessor {
     _lastSentAt = null;
   }
 
+  /// Max age of a captured frame before it is dropped as stale (150 ms).
+  static const maxFrameAgeMs = 150;
+
   /// True when pacing and the server's in-flight budget both allow a send.
-  bool get canSend {
+  /// [captureMs] is the capture wall-clock (ms since epoch); frames older
+  /// than [maxFrameAgeMs] are expired so the wire never carries stale video
+  /// that would only add latency.
+  bool canSend({int? captureMs}) {
     if (_sessionId.isEmpty) return false;
+    if (captureMs != null) {
+      final age = _clock().millisecondsSinceEpoch - captureMs;
+      if (age > maxFrameAgeMs) return false;
+    }
     if (inFlight >= config.maxInFlightFrames) return false;
     final last = _lastSentAt;
     if (last == null) return true;
@@ -58,7 +68,7 @@ class JoyAiFrameProcessor {
   /// Sends `frame_meta` + JPEG bytes. Returns false when the frame was dropped
   /// by pacing/backpressure.
   bool submit(Uint8List jpeg, {required int captureMs}) {
-    if (!canSend) {
+    if (!canSend(captureMs: captureMs)) {
       _dropped++;
       return false;
     }

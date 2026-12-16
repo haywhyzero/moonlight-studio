@@ -72,25 +72,35 @@ void main() {
         clock: () => now,
       )..beginSession('session-1');
 
-      expect(processor.submit(Uint8List(4), captureMs: 1), isTrue);
+      expect(
+          processor.submit(Uint8List(4), captureMs: now.millisecondsSinceEpoch),
+          isTrue);
 
       // 60 fps means a 16.7 ms interval; 5 ms later the frame is dropped.
       now = now.add(const Duration(milliseconds: 5));
-      expect(processor.submit(Uint8List(4), captureMs: 2), isFalse);
+      expect(
+          processor.submit(Uint8List(4), captureMs: now.millisecondsSinceEpoch),
+          isFalse);
       expect(processor.droppedFrames, 1);
 
       now = now.add(const Duration(milliseconds: 20));
-      expect(processor.submit(Uint8List(4), captureMs: 3), isTrue);
+      expect(
+          processor.submit(Uint8List(4), captureMs: now.millisecondsSinceEpoch),
+          isTrue);
       expect(processor.inFlight, 2);
-      expect(processor.canSend, isFalse);
-      expect(processor.submit(Uint8List(4), captureMs: 4), isFalse);
+      expect(processor.canSend(), isFalse);
+      expect(
+          processor.submit(Uint8List(4), captureMs: now.millisecondsSinceEpoch),
+          isFalse);
 
       // The server consumed both frames.
       processor.onChunkDone({'frames_in': 2});
       expect(processor.inFlight, 0);
 
       now = now.add(const Duration(milliseconds: 20));
-      expect(processor.submit(Uint8List(4), captureMs: 5), isTrue);
+      expect(
+          processor.submit(Uint8List(4), captureMs: now.millisecondsSinceEpoch),
+          isTrue);
 
       final sentFrames = transport.jsonMessages
           .where((message) => message['type'] == 'frame_meta')
@@ -104,6 +114,26 @@ void main() {
       // Metadata always precedes its binary payload.
       expect(transport.jsonMessages.first['type'], 'frame_meta');
       expect(transport.jsonMessages[1], isA<Map<String, dynamic>>());
+    });
+
+    test('drops frames older than maxFrameAgeMs', () {
+      final transport = FakeTransport();
+      final now = DateTime.utc(2026, 1, 1);
+      final processor = JoyAiFrameProcessor(
+          transport: transport,
+          config: const JoyAiConfig(serverUrl: 'https://example.test'),
+          clock: () => now)
+        ..beginSession('s');
+      expect(
+          processor.submit(Uint8List(4),
+              captureMs: now.millisecondsSinceEpoch -
+                  JoyAiFrameProcessor.maxFrameAgeMs -
+                  1),
+          isFalse);
+      expect(
+          processor.submit(Uint8List(4),
+              captureMs: now.millisecondsSinceEpoch - 10),
+          isTrue);
     });
 
     test('start payload carries the exact official fields', () {
