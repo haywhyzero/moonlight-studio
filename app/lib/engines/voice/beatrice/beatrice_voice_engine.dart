@@ -29,6 +29,12 @@ import '../../../infrastructure/voice/beatrice_environment_probe.dart';
 /// buffer and hands the pipeline capture-sized frames. Until the buffer is
 /// primed it emits silence, never the unconverted voice.
 class BeatriceVoiceEngine implements VoiceEngine, VoiceEngineProbe {
+  BeatriceVoiceEngine({Directory? enginesRoot}) : _enginesRoot = enginesRoot;
+
+  /// Overrides the managed engines folder in tests; production uses
+  /// [defaultEnginesRoot].
+  final Directory? _enginesRoot;
+
   static const String engineId = 'beatrice';
 
   WorkerManager? _worker;
@@ -71,6 +77,31 @@ class BeatriceVoiceEngine implements VoiceEngine, VoiceEngineProbe {
 
   int get droppedFrames => _dropped;
 
+  /// The VST3 to host: the path set in Voice Studio, or the folder the Models
+  /// tab installs the Beatrice VST3 bundle into. The catalog binds
+  /// `voice.beatriceVstPath` on install, so the fallback only matters when that
+  /// binding was cleared or the bundle predates it.
+  String _resolveVstPath(EngineConfig config) {
+    final configured = config.getOr<String>('vstPath', '').trim();
+    if (configured.isNotEmpty) return configured;
+    return managedModelDirectory('beatrice-vst3', enginesRoot: _enginesRoot) ??
+        '';
+  }
+
+  /// The model pack to load: the path set in Voice Studio, the official pack
+  /// the Models tab installs, or the default pack that ships inside the VST3
+  /// bundle. One pack is loaded at a time; `voiceIndex` picks the voice in it.
+  String _resolveModelPath(EngineConfig config) {
+    final configured = config.getOr<String>('modelPath', '').trim();
+    if (configured.isNotEmpty) return configured;
+    return managedModelDirectory(
+          'beatrice-model-pack',
+          enginesRoot: _enginesRoot,
+        ) ??
+        managedModelDirectory('beatrice-vst3', enginesRoot: _enginesRoot) ??
+        '';
+  }
+
   /// Voices reported by the worker's model pack, once it has loaded.
   List<Map<String, dynamic>> get voices => _voices;
 
@@ -82,8 +113,8 @@ class BeatriceVoiceEngine implements VoiceEngine, VoiceEngineProbe {
         config.getOr<String>('pythonExecutable', 'python'),
         'beatrice-vst3',
       ),
-      vstPath: config.getOr<String>('vstPath', ''),
-      modelPath: config.getOr<String>('modelPath', ''),
+      vstPath: _resolveVstPath(config),
+      modelPath: _resolveModelPath(config),
     );
     return result.ready
         ? VoiceEngineStatus.available(result.summary, result.details)
@@ -92,11 +123,11 @@ class BeatriceVoiceEngine implements VoiceEngine, VoiceEngineProbe {
 
   @override
   Future<void> initialize(EngineConfig config) async {
-    final vstPath = config.getOr<String>('vstPath', '').trim();
+    final vstPath = _resolveVstPath(config);
     if (vstPath.isEmpty) {
       throw StateError(
-        'Beatrice needs the official VST3. Set the bundle (or its '
-        'Contents/x86_64-win binary) in Voice Studio. The engine does not '
+        'Beatrice is not installed. Install the Beatrice 2 VST3 pack from the '
+        'Models tab, or set the bundle in Voice Studio. The engine does not '
         'bundle Beatrice.',
       );
     }
@@ -107,11 +138,11 @@ class BeatriceVoiceEngine implements VoiceEngine, VoiceEngineProbe {
       );
     }
 
-    final modelPath = config.getOr<String>('modelPath', '').trim();
+    final modelPath = _resolveModelPath(config);
     if (modelPath.isEmpty) {
       throw StateError(
-        'Beatrice needs a model pack. Set the beatrice_paraphernalia_*.toml '
-        'file in Voice Studio.',
+        'Beatrice needs a model pack. Install the Beatrice 2 model pack from the '
+        'Models tab, or set the .toml file in Voice Studio.',
       );
     }
     if (FileSystemEntity.typeSync(modelPath) == FileSystemEntityType.notFound) {

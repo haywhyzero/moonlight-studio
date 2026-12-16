@@ -1,4 +1,4 @@
-import 'dart:io';
+﻿import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -90,7 +90,7 @@ void main() {
       final reference = File('${temp.path}${Platform.pathSeparator}ref.wav')
         ..writeAsBytesSync(const [0, 0, 0, 0]);
 
-      final engine = MeanVc2VoiceEngine();
+      final engine = MeanVc2VoiceEngine(enginesRoot: temp);
       await expectLater(
         engine.initialize(
           EngineConfig({'referenceAudioPath': reference.path}),
@@ -99,7 +99,7 @@ void main() {
           isA<StateError>().having(
             (error) => error.message,
             'message',
-            contains('checkout path'),
+            contains('not installed'),
           ),
         ),
       );
@@ -111,7 +111,7 @@ void main() {
       final reference = File('${temp.path}${Platform.pathSeparator}ref.wav')
         ..writeAsBytesSync(const [0, 0, 0, 0]);
 
-      final engine = MeanVc2VoiceEngine();
+      final engine = MeanVc2VoiceEngine(enginesRoot: temp);
       await expectLater(
         engine.initialize(
           EngineConfig({
@@ -133,7 +133,9 @@ void main() {
 
   group('BeatriceVoiceEngine', () {
     test('refuses to start without the official VST3', () async {
-      final engine = BeatriceVoiceEngine();
+    final temp = Directory.systemTemp.createTempSync('beatrice-test');
+    addTearDown(() => temp.deleteSync(recursive: true));
+      final engine = BeatriceVoiceEngine(enginesRoot: temp);
       await expectLater(
         engine.initialize(const EngineConfig()),
         throwsA(
@@ -152,7 +154,7 @@ void main() {
       final vst = File('${temp.path}${Platform.pathSeparator}Beatrice.vst3')
         ..writeAsBytesSync(const [0, 0, 0, 0]);
 
-      final engine = BeatriceVoiceEngine();
+      final engine = BeatriceVoiceEngine(enginesRoot: temp);
       await expectLater(
         engine.initialize(EngineConfig({'vstPath': vst.path})),
         throwsA(

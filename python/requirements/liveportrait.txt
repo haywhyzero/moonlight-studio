@@ -15,7 +15,10 @@ pyyaml==6.0.1
 opencv-python==4.10.0.84
 scipy==1.13.1
 imageio==2.34.2
-lmdb==1.4.1
+# 1.4.1 ships no cp312 wheel, so pip falls back to the sdist and dies on
+# Windows with "Building py-lmdb from source ... requires patch-ng".
+# 1.7.5 has cp310-cp314 win_amd64 wheels; the lmdb 1.x API is unchanged.
+lmdb==1.7.5
 tqdm==4.66.4
 rich==13.7.1
 ffmpeg-python==0.2.0

@@ -30,6 +30,12 @@ import '../../../infrastructure/voice/meanvc2_environment_probe.dart';
 /// converted-sample buffer and hands the pipeline capture-sized frames. Until
 /// the buffer is primed it emits silence, never the unconverted voice.
 class MeanVc2VoiceEngine implements VoiceEngine, VoiceEngineProbe {
+  MeanVc2VoiceEngine({Directory? enginesRoot}) : _enginesRoot = enginesRoot;
+
+  /// Overrides the managed engines folder in tests; production uses
+  /// [defaultEnginesRoot].
+  final Directory? _enginesRoot;
+
   static const String engineId = 'meanvc2';
 
   WorkerManager? _worker;
@@ -71,6 +77,16 @@ class MeanVc2VoiceEngine implements VoiceEngine, VoiceEngineProbe {
 
   int get droppedFrames => _dropped;
 
+  /// The checkout to run: the path set in Voice Studio, or the folder the
+  /// Models tab installs the MeanVC2 pack into. The catalog binds
+  /// `voice.meanvc2RepoPath` on install, so the fallback only matters when
+  /// that binding was cleared or the pack predates it.
+  String _resolveRepoPath(EngineConfig config) {
+    final configured = config.getOr<String>('meanvc2RepoPath', '').trim();
+    if (configured.isNotEmpty) return configured;
+    return managedModelDirectory('meanvc2', enginesRoot: _enginesRoot) ?? '';
+  }
+
   /// Checks the checkout, interpreter, and model files without starting the
   /// worker. Reference selection is a separate configuration step.
   @override
@@ -80,7 +96,7 @@ class MeanVc2VoiceEngine implements VoiceEngine, VoiceEngineProbe {
         config.getOr<String>('pythonExecutable', 'python'),
         'meanvc2',
       ),
-      repoPath: config.getOr<String>('meanvc2RepoPath', ''),
+      repoPath: _resolveRepoPath(config),
       model: config.getOr<String>('model', '120ms'),
     );
     return result.ready
@@ -105,11 +121,11 @@ class MeanVc2VoiceEngine implements VoiceEngine, VoiceEngineProbe {
       );
     }
 
-    final repoPath = config.getOr<String>('meanvc2RepoPath', '').trim();
+    final repoPath = _resolveRepoPath(config);
     if (repoPath.isEmpty) {
       throw StateError(
-        'MeanVC2 needs its checkout path. Set it in Voice Studio. The engine '
-        'does not bundle MeanVC2.',
+        'MeanVC2 is not installed. Install the MeanVC2 pack from the Models '
+        'tab, or set the folder that contains runtime/run_rt.py in Voice Studio.',
       );
     }
     if (!Directory(repoPath).existsSync()) {

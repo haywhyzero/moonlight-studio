@@ -53,7 +53,9 @@ class MeanVc2EnvironmentProbe {
     final repo = repoPath.trim();
     if (repo.isEmpty) {
       ready = false;
-      details.add('MeanVC2 checkout path is not set.');
+      details.add(
+        'MeanVC2 is not installed. Install the MeanVC2 pack from the Models tab.',
+      );
     } else {
       final selected = model == '40ms' ? '40ms' : '120ms';
       final missing = <String>[
