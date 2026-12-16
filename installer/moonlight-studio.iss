@@ -115,13 +115,16 @@ end;
 // uninstall. Declining is fine: PrepareToInstall already killed the tree,
 // this is the belt-and-braces pass for anything that respawned.
 function AskRestartWindows(): Boolean;
+var
+ Answer: Integer;
 begin
-  Result := MsgBox(
+  Answer := MsgBox(
     '{#AppName} recommends restarting Windows now to make sure no ' +
     'background process is left running (voice workers, capture ' +
     'helpers, or the virtual camera).' + #13#10#13#10 +
     'Restart now?',
     mbConfirmation, MB_YESNO);
+ Result := Answer = IDYES;
   RestartRequested := Result;
 end;
 
