@@ -117,10 +117,10 @@ void main() {
       expect(registry.getAvatarEngine(config.avatarEngineId), isNotNull);
       expect(config.motionTrackerId, 'onnx_face_tracker');
       expect(config.avatarEngineId, 'mock_avatar');
-      expect(config.engineSettings['inswapper_onnx'], {
-        'swapperModelPath': 'models/faceswap/inswapper_128.onnx',
-        'recognitionModelPath': 'models/faceswap/recognition_model.onnx',
-      });
+      // No hardcoded model paths: the InSwapper engine resolves the managed
+      // `%LOCALAPPDATA%\Moonlight Studio\engines\inswapper` folder itself, so
+      // a downloaded model is found instead of a stale `models/faceswap` path.
+      expect(config.engineSettings['inswapper_onnx'], isNull);
     });
 
     test('starts and stops using only mock engines', () async {

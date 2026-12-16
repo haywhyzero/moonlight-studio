@@ -125,8 +125,8 @@ class FfmpegCameraCapture {
       final text = line.trim();
       if (text.isEmpty) return;
       SessionLog.write('camera:ffmpeg', text);
-      // ignore: avoid_print
-      print('[camera:ffmpeg] $text');
+      // No print() here: FFmpeg writes a progress line per frame, and in a
+      // release build stdout is an undrained pipe that blocks once full.
       _handleStderrLine(text);
     });
 

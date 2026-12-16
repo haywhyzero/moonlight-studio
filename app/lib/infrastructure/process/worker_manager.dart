@@ -251,17 +251,22 @@ class WorkerManager {
     // original freeze: log tail stopped at `state -> starting`).
     final isProgressChurn =
         trimmed.length >= 240 || trimmed.contains('\r');
+    // "error" is matched case-sensitively on purpose: a case-insensitive
+    // match also caught benign lines such as "0 errors" or "error_rate",
+    // which let a chatty worker bypass the rate limit entirely.
     final isImportant = trimmed.startsWith('READY') ||
         trimmed.startsWith('LOADING_MODEL') ||
         trimmed.startsWith('DEGRADED') ||
         trimmed.startsWith('PROCESSING') ||
         trimmed.contains('Traceback') ||
-        trimmed.toLowerCase().contains('error');
+        trimmed.contains('Error') ||
+        trimmed.contains('ERROR');
     if (!isProgressChurn && (isImportant || _withinLogBudget())) {
       SessionLog.write(workerName, trimmed);
     }
-    // ignore: avoid_print
-    print('[$workerName] $trimmed');
+    // No print() here: in a release build stdout is a pipe nobody drains, and
+    // a worker that floods it (tqdm, JIT traces) blocks on a full pipe, which
+    // stalls the worker and freezes the UI. SessionLog is the only sink.
   }
 
   /// True while this worker is under its per-second session-log budget.

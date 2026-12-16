@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import '../../core/logging/session_log.dart';
 import '../../domain/models/audio_frame.dart';
 import '../runtime/runtime_paths.dart';
 
@@ -54,9 +55,10 @@ class FfmpegAudioCapture {
       _frameController.addError(e);
     });
     _process!.stderr.transform(const SystemEncoding().decoder).listen((line) {
+      // No print() here: in a release build stdout is an undrained pipe that
+      // blocks once full, which would stall FFmpeg and freeze the UI.
       if (line.trim().isNotEmpty) {
-        // ignore: avoid_print
-        print('[mic:ffmpeg] $line'.trim());
+        SessionLog.write('mic:ffmpeg', line.trim());
       }
     });
   }

@@ -17,9 +17,17 @@ import '../../../infrastructure/process/worker_manager.dart';
 import '../../../infrastructure/runtime/runtime_paths.dart';
 
 class InSwapperEngine implements AvatarEngine {
-  static const _defaultSwapperPath = 'models/faceswap/inswapper_128.onnx';
-  static const _defaultRecognitionPath =
-      'models/faceswap/recognition_model.onnx';
+  /// Fallback used only to build the "not found" error message when nothing
+  /// is installed. Points at the per-user engines folder the Models screen
+  /// downloads into, not the old `models/faceswap` path under the install dir.
+  static String get _defaultSwapperPath => _joinPath(
+        _joinPath(defaultEnginesRoot().path, 'inswapper'),
+        'inswapper_128.onnx',
+      );
+  static String get _defaultRecognitionPath => _joinPath(
+        _joinPath(defaultEnginesRoot().path, 'inswapper'),
+        'recognition_model.onnx',
+      );
 
   WorkerManager? _worker;
   WorkerIpcClient? _ipc;
@@ -61,28 +69,26 @@ class InSwapperEngine implements AvatarEngine {
     final configSwapper = config.get<String>('swapperModelPath')?.trim() ?? '';
     final configRecognition =
         config.get<String>('recognitionModelPath')?.trim() ?? '';
-    final swapperPath = _resolveModelPath(
-      configSwapper.isNotEmpty
-          ? configSwapper
-          : managed != null
-              ? _joinPath(managed, 'inswapper_128.onnx')
-              : _defaultSwapperPath,
-    );
-    final recognitionPath = _resolveModelPath(
-      configRecognition.isNotEmpty
-          ? configRecognition
-          : managed != null
-              ? _joinPath(managed, 'recognition_model.onnx')
-              : _defaultRecognitionPath,
-    );
+    final swapperPath = _resolveModelPath(_chooseModelPath(
+      configured: configSwapper,
+      managed: managed,
+      fileName: 'inswapper_128.onnx',
+      fallback: _defaultSwapperPath,
+    ));
+    final recognitionPath = _resolveModelPath(_chooseModelPath(
+      configured: configRecognition,
+      managed: managed,
+      fileName: 'recognition_model.onnx',
+      fallback: _defaultRecognitionPath,
+    ));
     if (!File(swapperPath).existsSync() ||
         !File(recognitionPath).existsSync()) {
       throw StateError(
         'No compatible face-swap ONNX model and recognition weights found. '
         'Expected a swapper at '
         '"$swapperPath" and a face-recognition model at "$recognitionPath". '
-        'Install the InSwapper model from the Models screen, place the local '
-        'weights in models/faceswap, or select them in Effects.',
+        'Install the InSwapper model from the Models screen, or select the '
+        'weights in Effects.',
       );
     }
 
@@ -118,7 +124,29 @@ class InSwapperEngine implements AvatarEngine {
           ? '$root$child'
           : '$root${Platform.pathSeparator}$child';
 
-  String _resolveModelPath(String path) {
+  /// Picks the model file to load.
+  ///
+  /// An explicit, existing path wins. Otherwise the model manager's per-user
+  /// install (`%LOCALAPPDATA%\Moonlight Studio\engines\inswapper`) is used,
+  /// which is where the Models screen downloads the weights. The old
+  /// `models/faceswap/...` default resolved against the install directory and
+  /// never matched the download location, so a downloaded model still failed
+  /// with "no compatible face-swap model found".
+  static String _chooseModelPath({
+    required String configured,
+    required String? managed,
+    required String fileName,
+    required String fallback,
+  }) {
+    if (configured.isNotEmpty &&
+        File(_resolveModelPath(configured)).existsSync()) {
+      return configured;
+    }
+    if (managed != null) return _joinPath(managed, fileName);
+    return configured.isNotEmpty ? configured : fallback;
+  }
+
+  static String _resolveModelPath(String path) {
     final file = File(path);
     if (file.isAbsolute) return file.path;
     var directory = Directory.current.absolute;

@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/branding.dart';
 import '../../app/settings/app_settings.dart';
 import '../../app/settings/settings_providers.dart';
 import '../../app/theme/moonlight_theme.dart';
@@ -1497,7 +1498,7 @@ class _AboutSettings extends ConsumerWidget {
         children: [
           const SectionHeader('About'),
           const SizedBox(height: MoonlightSpacing.sm),
-          const KeyValueRow('Application', 'Moonlight Studio 1.0.0'),
+          const KeyValueRow('Application', 'Moonlight Studio ${AppVersion.current}'),
           KeyValueRow('Platform', Platform.operatingSystem),
           KeyValueRow(
             'Settings file',

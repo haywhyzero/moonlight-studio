@@ -35,6 +35,12 @@ class SessionLog {
   /// for the next tick instead of monopolising the isolate.
   static const _maxLinesPerFlush = 200;
 
+  /// Upper bound on queued lines between flushes. At ~200 bytes per line this
+  /// is a few MB of memory at worst, and it makes a flooding worker unable to
+  /// grow the queue without limit.
+  static const int _maxPendingLines = 20000;
+  static int _droppedLines = 0;
+
   /// 20 MB is far beyond a normal session; the cap only protects against a
   /// misbehaving component spamming the file.
   static const int _maxBytes = 20 * 1024 * 1024;
@@ -83,6 +89,15 @@ class SessionLog {
   /// synchronous IO. Queued lines are dropped once the byte cap is hit.
   static void write(String source, String message) {
     if (_file == null || _bytesWritten >= _maxBytes) return;
+    // Hard cap on the queue itself. The byte cap above only stops new lines
+    // once 20 MB have been *written*; a worker that floods faster than the
+    // 250 ms flush can still grow the queue without bound and stall the
+    // isolate. Dropping the oldest lines keeps the newest (most relevant)
+    // ones and keeps memory flat.
+    if (_pending.length >= _maxPendingLines) {
+      _pending.removeFirst();
+      _droppedLines++;
+    }
     final now = DateTime.now();
     String two(int value) => value.toString().padLeft(2, '0');
     final timestamp = '${now.year}-${two(now.month)}-${two(now.day)} '
@@ -121,6 +136,11 @@ class SessionLog {
         _flushTimer?.cancel();
         _flushTimer = null;
       }
+    }
+    if (_droppedLines > 0) {
+      final dropped = _droppedLines;
+      _droppedLines = 0;
+      write('log', '…($dropped log lines dropped: queue full)');
     }
   }
 

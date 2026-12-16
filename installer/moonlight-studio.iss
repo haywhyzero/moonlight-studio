@@ -111,12 +111,14 @@ end;
 
 // Ask (once) to restart Windows so any background Moonlight processes
 // (orphaned Python workers, FFmpeg captures, the virtual camera driver
-// registration) are fully torn down. Shown at the end of install AND
-// uninstall. Declining is fine: PrepareToInstall already killed the tree,
-// this is the belt-and-braces pass for anything that respawned.
+// registration) are fully torn down. Shown at the end of UNINSTALL only:
+// a fresh install has nothing running to tear down, and an upgrade is
+// already handled by CloseApplications + PrepareToInstall. Declining is
+// fine: PrepareToInstall already killed the tree.
 function AskRestartWindows(): Boolean;
 var
- Answer: Integer;
+  Answer: Integer;
+  ResultCode: Integer;
 begin
   Answer := MsgBox(
     '{#AppName} recommends restarting Windows now to make sure no ' +
@@ -124,8 +126,14 @@ begin
     'helpers, or the virtual camera).' + #13#10#13#10 +
     'Restart now?',
     mbConfirmation, MB_YESNO);
- Result := Answer = IDYES;
+  Result := Answer = IDYES;
   RestartRequested := Result;
+  if Result then
+    // Actually restart. The previous version only recorded the answer and
+    // never acted on it, so clicking "Yes" did nothing. A short delay lets
+    // the uninstaller finish and delete itself first.
+    Exec(ExpandConstant('{sys}\shutdown.exe'),
+      '/r /t 5 /c "Moonlight Studio"', '', SW_HIDE, ewNoWait, ResultCode);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -133,8 +141,6 @@ begin
   if CurStep = ssPostInstall then
   begin
     DeleteSettingsFileOnly();
-    if not WizardSilent() then
-      AskRestartWindows();
   end;
 end;
 
@@ -332,8 +338,6 @@ begin
     // is stale by definition: uninstall + reinstall should start clean.
     // license.json is deliberately left behind (activation survives).
     DeleteSettingsFileOnly();
-    if not UninstallSilent() then
-      AskRestartWindows();
   end;
 
   if CurUninstallStep <> usPostUninstall then
@@ -355,4 +359,8 @@ begin
     DelTree(ExpandConstant('{userappdata}\com.example\moonlight_studio'), True,
       True, True);
   end;
+
+  // Ask last, after the files are gone, so the prompt is the final step.
+  if not UninstallSilent() then
+    AskRestartWindows();
 end;

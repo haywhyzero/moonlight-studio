@@ -36,12 +36,12 @@ class PipelineConfig {
         voiceEngineId: 'realtime_effects',
         virtualCameraProviderId: 'moonlight_studio_camera',
         virtualMicrophoneProviderId: 'virtual_audio_cable',
-        engineSettings: {
-          'inswapper_onnx': {
-            'swapperModelPath': 'models/faceswap/inswapper_128.onnx',
-            'recognitionModelPath': 'models/faceswap/recognition_model.onnx',
-          },
-        },
+        // No hardcoded model paths here: the Models screen downloads weights
+        // to `%LOCALAPPDATA%\Moonlight Studio\engines\<installDir>`, and each
+        // engine resolves that managed folder itself. A relative
+        // `models/faceswap/...` default resolved against the install
+        // directory and never matched the download location.
+        engineSettings: {},
       );
 
   PipelineConfig copyWith({
