@@ -265,6 +265,24 @@ class StudioSession {
     }
 
     try {
+      // Voice warms up first: it is the slowest step (a CPU MeanVC2 load
+      // takes minutes) and runs in the background, so starting it before
+      // the video engines means conversion is ready around the time the
+      // avatar goes live instead of lagging minutes behind it.
+      final voice = registry.getVoiceEngine(config.voiceEngineId);
+      if (voice == null) {
+        _voice.setWarning(
+          'Voice engine "${config.voiceEngineId}" is not registered. '
+          'Microphone audio will pass through unprocessed.',
+        );
+      } else {
+        unawaited(
+          _voice
+              .startDeferred(voice, _settingsFor(config.voiceEngineId))
+              .then((_) => _reportVoiceState()),
+        );
+      }
+
       if (needsMotion) {
         onStartupStage?.call('Loading face-tracking model...');
         await _motionTracker!.initialize(_settingsFor(config.motionTrackerId));
@@ -293,26 +311,8 @@ class StudioSession {
       }
       await _avatarEngine!.start();
 
-      onStartupStage?.call('Starting voice and lip-sync engines...');
+      onStartupStage?.call('Starting lip-sync engine...');
       await _lipSyncEngine?.initialize(_settingsFor(config.lipSyncEngineId!));
-      // Voice is optional. A Seed-VC worker that is missing a model, a GPU,
-      // or its Python environment must degrade to raw microphone passthrough
-      // instead of taking the video pipeline down with it. Model loads can
-      // take minutes (MeanVC2 on CPU), so the engine warms up in the
-      // background: the microphone runs as passthrough until it is ready.
-      final voice = registry.getVoiceEngine(config.voiceEngineId);
-      if (voice == null) {
-        _voice.setWarning(
-          'Voice engine "${config.voiceEngineId}" is not registered. '
-          'Microphone audio will pass through unprocessed.',
-        );
-      } else {
-        unawaited(
-          _voice
-              .startDeferred(voice, _settingsFor(config.voiceEngineId))
-              .then((_) => _reportVoiceState()),
-        );
-      }
 
       onStartupStage?.call('Connecting virtual camera...');
       await _virtualCamera?.initialize();
