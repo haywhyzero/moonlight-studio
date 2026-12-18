@@ -1,16 +1,17 @@
 /// Built-in transformation prompt presets for the JoyAI cloud engine.
 ///
 /// JoyAI is a streaming video-to-video editor: it keeps the subject's motion,
-/// pose and camera framing from the live camera and re-renders the scene in
-/// the style described by the prompt. Prompts therefore describe the *target
-/// look* (style, lighting, materials, palette) and must not ask for new
-/// actions or camera moves.
+/// pose and camera framing from the live camera and re-renders the person in
+/// the appearance described by the prompt. Presets therefore describe *who
+/// or what the streamer becomes* — a character, a public figure, a hero —
+/// rendered photorealistically or in the named animation style, and must
+/// not ask for new actions or camera moves.
 ///
 /// [referenceAware] presets are meant to be combined with a reference image
 /// (identity swap): they tell the model to carry the reference identity into
-/// the styled output instead of describing a face of its own. Background
-/// handling is explicit: some presets forbid touching the background, others
-/// deliberately replace it with a named room.
+/// the transformed output instead of describing a face of its own.
+/// Background handling is explicit: some presets forbid touching the
+/// background, others deliberately replace it with a named room.
 class PromptPreset {
   const PromptPreset(this.id, this.name, this.text,
       {this.referenceAware = false});
@@ -24,97 +25,67 @@ class PromptPreset {
 }
 
 const List<PromptPreset> kPromptPresets = [
-  // --- Style presets (no reference image needed) ---
-  PromptPreset(
-    'cinematic',
-    'Cinematic film',
-    'Transform the scene into a cinematic film still: shallow depth of '
-        'field with a soft bokeh background, anamorphic lens character, warm '
-        'key light from the left with cool rim light separating the subject '
-        'from the background, subtle film grain, teal-and-orange color grade, '
-        'high dynamic range with protected highlights and rich shadows. Keep '
-        'the person\'s identity, facial features, expression and all motion '
-        'exactly as captured; restyle lighting, background and color only.',
-  ),
+  // --- Character transformations (no reference image needed) ---
   PromptPreset(
     'anime',
-    'Anime',
-    'Render the scene as a high-quality modern anime animation frame: clean '
-        'cel-shaded line work with crisp outlines, flat color fills with soft '
-        'two-tone shading, detailed expressive eyes, vibrant saturated palette, '
-        'painted backgrounds with soft atmospheric depth, gentle bloom on light '
-        'sources. Preserve the subject\'s face proportions, hairstyle, clothing '
-        'silhouette and every movement exactly as filmed; translate the live '
-        'video into anime style without changing poses or framing.',
+    'Anime character',
+    'Render the person as the main character of a high-quality modern '
+        'anime series: clean cel-shaded line work, crisp outlines, flat color '
+        'fills with soft two-tone shading, detailed expressive eyes, vibrant '
+        'saturated palette, gentle bloom on light sources. Preserve the '
+        'person\'s hairstyle, clothing silhouette and every movement exactly '
+        'as filmed; the live video becomes an anime version of the exact same '
+        'person, not a different character. Keep the existing background and '
+        'framing unchanged.',
   ),
   PromptPreset(
-    'cyberpunk',
-    'Cyberpunk neon',
-    'Restyle the scene as a cyberpunk night cityscape: neon signage in '
-        'magenta, cyan and electric purple reflecting on wet surfaces, dense '
-        'holographic advertisements in the background, atmospheric haze and '
-        'light rain, dark moody ambient lighting with strong colored rim light '
-        'on the subject, futuristic urban textures. Keep the person\'s face, '
-        'body shape, clothing and all motion unchanged; only the environment, '
-        'lighting and color treatment become cyberpunk.',
+    'superhero',
+    'Superhero',
+    'Transform the person into a photorealistic live-action superhero: '
+        'a fitted armored hero suit in deep navy and gold with subtle glowing '
+        'circuit lines, a textured kevlar-weave surface, a short flowing cape, '
+        'heroic upright posture, dramatic rim lighting that traces the suit '
+        'armor. Render like a big-budget superhero film. Keep the person\'s '
+        'face recognizable underneath the look, and keep head motion, '
+        'expressions and body movement exactly as filmed. Do not alter the '
+        'background, framing or scene.',
   ),
   PromptPreset(
-    'oil-painting',
-    'Oil painting',
-    'Transform the scene into a classical oil painting: visible thick '
-        'impasto brush strokes, canvas texture, rich layered pigments, '
-        'warm Renaissance-style chiaroscuro lighting with a single soft light '
-        'source, muted earthy palette with deep shadows, soft edges where forms '
-        'meet. Preserve the subject\'s identity, proportions and all movement '
-        'precisely; the output should look like a living oil portrait of the '
-        'exact scene being filmed.',
+    'secret-agent',
+    'Secret agent',
+    'Transform the person into a photorealistic secret agent: a sharp '
+        'black tailored suit with a white shirt open at the collar, a discreet '
+        'earpiece with a thin glowing line, a watch with a subtle metallic '
+        'bezel, composed confident expression, cool cinematic key lighting '
+        'with a faint blue tone. Render like a modern spy thriller. Keep the '
+        'person\'s facial features recognizable, and keep head motion, '
+        'expressions and body movement exactly as filmed. Do not alter the '
+        'background, framing or scene.',
   ),
   PromptPreset(
-    '3d-render',
-    '3D render',
-    'Render the scene as a polished 3D animated film frame: smooth '
-        'stylized character surfaces with subsurface scattering, soft global '
-        'illumination, physically-based materials, gentle ambient occlusion, '
-        'clean studio-style three-point lighting, slightly oversized expressive '
-        'eyes and simplified geometric shapes. Keep the person\'s likeness, '
-        'hairstyle, outfit and all motion exactly as captured while converting '
-        'the whole scene into a stylized 3D render.',
+    'samurai',
+    'Samurai',
+    'Transform the person into a photorealistic master samurai: layered '
+        'dark lacquered armor over a deep indigo kimono, a katana resting at '
+        'the hip, long hair tied back, stoic disciplined expression, moody '
+        'side lighting with drifting dust in the air. Render like a period '
+        'epic film. Keep the person\'s face recognizable, and keep head '
+        'motion, expressions and body movement exactly as filmed. Do not '
+        'alter the background, framing or scene.',
   ),
   PromptPreset(
-    'watercolor',
-    'Watercolor',
-    'Transform the scene into a watercolor painting on textured paper: soft '
-        'wet-on-wet color bleeding at the edges, translucent layered washes, '
-        'visible paper grain, loose confident brushwork with minimal fine '
-        'detail, gentle pastel palette with occasional saturated accents, white '
-        'paper showing through the lightest areas. Preserve the subject\'s '
-        'identity, pose continuity and every movement; the video should look '
-        'like a watercolor painting being painted in real time.',
+    'astronaut',
+    'Astronaut',
+    'Transform the person into a photorealistic NASA astronaut: a white '
+        'pressurized spacesuit with mission patches, red and blue stripes on '
+        'the arms, a helmet held under one arm with the gold visor raised, '
+        'clean clinical lighting with soft reflections on the suit panels. '
+        'Render like real NASA mission footage. Keep the person\'s face '
+        'recognizable through the open visor, and keep head motion, '
+        'expressions and body movement exactly as filmed. Do not alter the '
+        'background, framing or scene.',
   ),
-  PromptPreset(
-    'noir',
-    'Film noir',
-    'Restyle the scene as black-and-white film noir: high-contrast '
-        'monochrome grading with deep blacks and bright specular highlights, '
-        'hard directional lighting casting sharp geometric shadows, dramatic '
-        'venetian-blind shadow patterns on background surfaces, subtle film '
-        'grain and slight halation around light sources, 1940s cinematography '
-        'feel. Keep the subject\'s facial structure, expression and all motion '
-        'exactly as filmed; convert color to noir monochrome and reshape the '
-        'lighting only.',
-  ),
-  PromptPreset(
-    'golden-hour',
-    'Golden hour',
-    'Re-light the scene for golden hour: low warm sunlight entering from a '
-        'side angle, long soft shadows, amber and peach tones across the whole '
-        'frame, gentle lens flare when the subject turns toward the light, '
-        'atmospheric haze near the horizon, softly glowing highlights on skin '
-        'and hair. Keep the person\'s identity, clothing and all motion '
-        'unchanged; only the lighting, color temperature and atmosphere shift '
-        'to golden hour.',
-  ),
-  // --- Public-figure likeness presets (no reference image needed) ---
+  // --- Public-figure likeness (no reference image needed) ---
   PromptPreset(
     'look-trump',
     'Donald Trump',
