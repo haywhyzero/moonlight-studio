@@ -175,22 +175,33 @@ print(json.dumps({
     final path = _normalize(raw);
     final type = FileSystemEntity.typeSync(path);
     if (type == FileSystemEntityType.directory) {
-      final contents = Directory(_join(path, 'Contents/x86_64-win'));
-      if (!contents.existsSync()) {
-        return _ResolvedPath(
-          error: 'The VST3 bundle has no Contents/x86_64-win folder: $path',
-          folder: path,
-        );
+      // The configured path may be the raw bundle or the outer install
+      // folder that wraps it, so search a few levels down for the binary.
+      final candidates = <File>[];
+      void search(Directory dir, int depth) {
+        if (depth > 3) return;
+        final contents = Directory(_join(dir.path, 'Contents/x86_64-win'));
+        if (contents.existsSync()) {
+          candidates.addAll(
+            contents
+                .listSync()
+                .whereType<File>()
+                .where((file) => file.path.toLowerCase().endsWith('.vst3')),
+          );
+        }
+        for (final entry in dir.listSync().whereType<Directory>()) {
+          final leaf = entry.path.split(RegExp(r'[\\\\/]+')).last;
+          if (leaf.toLowerCase() == 'contents') continue;
+          search(entry, depth + 1);
+        }
       }
-      final candidates = contents
-          .listSync()
-          .whereType<File>()
-          .where((file) => file.path.toLowerCase().endsWith('.vst3'))
-          .toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
+
+      search(Directory(path), 0);
+      candidates.sort((a, b) => a.path.compareTo(b.path));
       if (candidates.isEmpty) {
         return _ResolvedPath(
-          error: 'The VST3 bundle has no loadable .vst3 binary: $path',
+          error: 'No loadable Contents/x86_64-win/*.vst3 binary was found '
+              'under: $path',
           folder: path,
         );
       }

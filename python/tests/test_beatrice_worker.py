@@ -168,6 +168,21 @@ class VstResolutionTests(unittest.TestCase):
         self.assertTrue(resolved.endswith("x86_64-win\\Beatrice.vst3") or
                         resolved.endswith("x86_64-win/Beatrice.vst3"))
 
+    def test_resolves_a_bundle_nested_under_the_install_folder(self):
+        with tempfile.TemporaryDirectory() as directory:
+            outer = Path(directory) / "beatrice-vst3"
+            bundle = outer / "beatrice_2.0.0-rc.3.vst3"
+            binary = bundle / "Contents" / "x86_64-win" / "beatrice_2.0.0-rc.3.vst3"
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"dll")
+
+            resolved = beatrice_worker.resolve_vst_binary(str(outer))
+
+            self.assertEqual(
+                Path(resolved),
+                binary,
+            )
+
     def test_accepts_a_direct_binary_path(self):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "Beatrice.vst3"

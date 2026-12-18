@@ -112,26 +112,45 @@ def _float(config: dict, key: str, fallback: float) -> float:
 # --------------------------------------------------------------- pack discovery
 
 
+def _find_vst3_binaries(root: str) -> list[str]:
+    """Collect ``Contents/x86_64-win/*.vst3`` binaries up to 3 levels deep.
+
+    The installed pack may point at the outer engines folder that wraps the
+    ``*.vst3`` bundle, so a direct ``Contents`` check is not enough.
+    """
+    found: list[str] = []
+    root_len = len(root)
+    for dirpath, dirnames, filenames in os.walk(root):
+        if dirpath[root_len:].count(os.sep) >= 3:
+            dirnames[:] = []
+            continue
+        contents = os.path.join(dirpath, "Contents", "x86_64-win")
+        if os.path.isdir(contents):
+            found.extend(
+                os.path.join(contents, name)
+                for name in os.listdir(contents)
+                if name.lower().endswith(".vst3")
+            )
+    return sorted(found)
+
+
 def resolve_vst_binary(vst_path: str) -> str:
     """Return the loadable VST binary inside a bundle, or the given file.
 
     ``pedalboard`` cannot scan a ``*.vst3`` *folder* on Windows; the DLL body
     lives at ``Contents/x86_64-win/*.vst3`` and must be passed directly.
+    Accepts the raw binary, the ``*.vst3`` bundle folder, or the outer
+    install folder that contains the bundle.
     """
     path = os.path.abspath(os.path.normpath(vst_path))
     if not os.path.exists(path):
         raise BeatriceLoadError(f"Beatrice VST3 was not found: {path}")
     if os.path.isdir(path):
-        contents = os.path.join(path, "Contents", "x86_64-win")
-        candidates = sorted(
-            os.path.join(contents, name)
-            for name in os.listdir(contents)
-            if name.lower().endswith(".vst3")
-        ) if os.path.isdir(contents) else []
+        candidates = _find_vst3_binaries(path)
         if not candidates:
             raise BeatriceLoadError(
-                f"The Beatrice VST3 bundle has no Contents/x86_64-win/*.vst3: "
-                f"{path}"
+                f"No loadable Contents/x86_64-win/*.vst3 binary was found "
+                f"under: {path}"
             )
         return candidates[0]
     if not os.path.isfile(path):

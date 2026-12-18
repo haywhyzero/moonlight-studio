@@ -41,8 +41,18 @@ class VoiceEngineManager {
   VoiceEngine? _engine;
   bool _failed = false;
   String? _warning;
+  String? _loadingNotice;
   Future<void>? _deferred;
   bool _deferredCancelled = false;
+
+  /// Called whenever [warning] or [loadingNotice] changes so the session
+  /// can refresh its health banner immediately instead of waiting for the
+  /// next video frame.
+  void Function()? onStateChanged;
+
+  /// Non-null while a deferred engine is still loading its model: the
+  /// microphone is live but unconverted, and the UI must say so.
+  String? get loadingNotice => _loadingNotice;
 
   /// The engine currently owned by the session, even if it has since failed.
   /// Kept so [dispose] can still close its worker/process.
@@ -95,18 +105,25 @@ class VoiceEngineManager {
     EngineConfig config,
   ) {
     if (_engine != null || _deferred != null) {
-      _warning = 'A voice engine is already active (${_engine?.id ?? 'loading'}). '
+      _warning =
+          'A voice engine is already active (${_engine?.id ?? 'loading'}). '
           'Only one voice engine may process the microphone at a time.';
       return Future.value();
     }
 
     _deferredCancelled = false;
+    _loadingNotice = '${engine.name} is loading its voice model. '
+        'This can take a few minutes; the microphone stays live but '
+        'unconverted until the model is ready.';
+    onStateChanged?.call();
     final future = () async {
       try {
         await engine.initialize(config);
+        _loadingNotice = null;
         if (_deferredCancelled) {
           // Stopped while the model was loading: do not take over.
           await engine.dispose();
+          onStateChanged?.call();
           return;
         }
         _engine = engine;
@@ -116,11 +133,14 @@ class VoiceEngineManager {
           'voice',
           'deferred engine ready (${engine.id})',
         );
+        onStateChanged?.call();
       } catch (error) {
+        _loadingNotice = null;
         if (!_deferredCancelled) {
           _warning = 'Voice conversion unavailable: $error. '
               'Microphone audio will pass through unprocessed.';
         }
+        onStateChanged?.call();
         try {
           await engine.dispose();
         } catch (_) {}
@@ -172,6 +192,7 @@ class VoiceEngineManager {
     final engine = _engine;
     _engine = null;
     _failed = false;
+    _loadingNotice = null;
     await engine?.dispose();
   }
 }

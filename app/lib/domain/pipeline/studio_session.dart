@@ -106,7 +106,7 @@ class StudioSession {
     _reportVirtualCameraState();
     if (_virtualCamera?.unavailableReason != null) return;
     _reportVoiceState();
-    if (_voiceWarning != null) return;
+    if (_voice.loadingNotice != null || _voiceWarning != null) return;
     _reportVirtualMicrophoneState();
     if (_virtualMicrophoneWarning != null) return;
     if (!_health.isOk) {
@@ -160,6 +160,14 @@ class StudioSession {
   String? get audioWarning => _voice.warning ?? _virtualMicrophoneWarning;
 
   void _reportVoiceState() {
+    final notice = _voice.loadingNotice;
+    if (notice != null) {
+      reportHealth(PipelineHealth.degraded(
+        stage: 'voice engine',
+        message: notice,
+      ));
+      return;
+    }
     final warning = _voiceWarning;
     if (warning != null) {
       reportHealth(PipelineHealth.degraded(
@@ -183,7 +191,18 @@ class StudioSession {
     required this.registry,
     required this.config,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now {
+    _voice.onStateChanged = _handleVoiceStateChange;
+  }
+
+  /// Push-refreshes the banner when the voice engine starts loading,
+  /// becomes ready, or fails — none of which a video frame would reveal.
+  void _handleVoiceStateChange() {
+    _reportVoiceState();
+    if (_voice.loadingNotice == null && _voiceWarning == null) {
+      _reportRecoveredIfNeeded();
+    }
+  }
 
   EngineConfig _settingsFor(String engineId) =>
       EngineConfig(config.engineSettings[engineId] ?? const {});
@@ -213,8 +232,7 @@ class StudioSession {
   }) async {
     _avatarEngine = registry.getAvatarEngine(config.avatarEngineId);
     final motionInput = _avatarEngine?.capabilities.motionInput;
-    final needsMotion =
-        motionInput != null && motionInput != MotionInput.none;
+    final needsMotion = motionInput != null && motionInput != MotionInput.none;
     final isIdentitySwap =
         _avatarEngine?.capabilities.supportsIdentitySwap ?? false;
     _motionTracker =
@@ -284,16 +302,16 @@ class StudioSession {
       // background: the microphone runs as passthrough until it is ready.
       final voice = registry.getVoiceEngine(config.voiceEngineId);
       if (voice == null) {
-          _voice.setWarning(
-              'Voice engine "${config.voiceEngineId}" is not registered. '
-              'Microphone audio will pass through unprocessed.',
-          );
+        _voice.setWarning(
+          'Voice engine "${config.voiceEngineId}" is not registered. '
+          'Microphone audio will pass through unprocessed.',
+        );
       } else {
-          unawaited(
-              _voice
-                  .startDeferred(voice, _settingsFor(config.voiceEngineId))
-                  .then((_) => _reportVoiceState()),
-          );
+        unawaited(
+          _voice
+              .startDeferred(voice, _settingsFor(config.voiceEngineId))
+              .then((_) => _reportVoiceState()),
+        );
       }
 
       onStartupStage?.call('Connecting virtual camera...');
