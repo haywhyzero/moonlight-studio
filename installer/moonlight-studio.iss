@@ -18,6 +18,7 @@
 #define AppPublisher "Aerovyx"
 #define AppUrl "https://moonlight.aerovyx.net"
 #define AppExeName "moonlight_studio.exe"
+#define AppProcessName "moonlight_studio"
 #define VcamDll "moonlight-vcam.dll"
 
 [Setup]
@@ -129,11 +130,13 @@ begin
   Result := Answer = IDYES;
   RestartRequested := Result;
   if Result then
-    // Actually restart. The previous version only recorded the answer and
-    // never acted on it, so clicking "Yes" did nothing. A short delay lets
-    // the uninstaller finish and delete itself first.
+ // Actually restart. The previous version only recorded the answer and
+ // never acted on it, so clicking "Yes" did nothing. The delay lets
+ // uninstaller finish its post-uninstall cleanup (shortcut/registry
+ // removal, self-deletion) before Windows starts shutting down; 5s
+ // was not enough on slower disks and could interrupt the cleanup.
     Exec(ExpandConstant('{sys}\shutdown.exe'),
-      '/r /t 5 /c "Moonlight Studio"', '', SW_HIDE, ewNoWait, ResultCode);
+      '/r /t 20 /c "Moonlight Studio"', '', SW_HIDE, ewNoWait, ResultCode);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -157,6 +160,16 @@ begin
  Exec(ExpandConstant('{cmd}'),
   '/C taskkill /F /IM {#AppExeName} /T', '', SW_HIDE,
   ewWaitUntilTerminated, ResultCode);
+
+ // taskkill returns while the tree is still dying; a process
+ // that has not exited yet keeps its executable and DLL handles
+ // open, and the file deletion then fails with "Error 32: the
+ // process cannot access the file because it is being used by
+ // another process". Wait, bounded, until the app is really
+ // gone before deleting anything.
+ Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+  '-NoProfile -NonInteractive -Command "Wait-Process -Name {#AppProcessName} -Timeout 15 -ErrorAction SilentlyContinue"',
+  '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 
  // Kill Python workers and portable-runtime processes whose command line
  // or executable path belongs to Moonlight, wherever they run from:
