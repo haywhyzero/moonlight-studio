@@ -53,6 +53,7 @@ class StudioSession {
   /// without sleeping.
   final DateTime Function() _clock;
   DateTime? _lastPacedFrameAt;
+  int _loggedFrameNo = 0;
   Duration _frameInterval = Duration.zero;
 
   bool _running = false;
@@ -230,6 +231,13 @@ class StudioSession {
     String? avatarImagePath,
     void Function(String stage)? onStartupStage,
   }) async {
+    // Every startup stage goes to the session log: a
+    // stall inside start() is otherwise invisible.
+    void stage(String label) {
+      SessionLog.write('startup', label);
+      onStartupStage?.call(label);
+    }
+
     _avatarEngine = registry.getAvatarEngine(config.avatarEngineId);
     final motionInput = _avatarEngine?.capabilities.motionInput;
     final needsMotion = motionInput != null && motionInput != MotionInput.none;
@@ -284,20 +292,20 @@ class StudioSession {
       }
 
       if (needsMotion) {
-        onStartupStage?.call('Loading face-tracking model...');
+        stage('Loading face-tracking model...');
         await _motionTracker!.initialize(_settingsFor(config.motionTrackerId));
-        onStartupStage?.call('Warming up face tracker...');
+        stage('Warming up face tracker...');
         await _motionTracker!.warmUp();
       }
 
-      onStartupStage?.call(
+      stage(
         isIdentitySwap
             ? 'Loading local face-swap models...'
             : 'Starting avatar engine...',
       );
       await _avatarEngine!.initialize(_settingsFor(config.avatarEngineId));
       if (avatarImagePath != null) {
-        onStartupStage?.call(
+        stage(
           isIdentitySwap
               ? 'Preparing identity reference...'
               : 'Preparing avatar...',
@@ -311,13 +319,13 @@ class StudioSession {
       }
       await _avatarEngine!.start();
 
-      onStartupStage?.call('Starting lip-sync engine...');
+      stage('Starting lip-sync engine...');
       await _lipSyncEngine?.initialize(_settingsFor(config.lipSyncEngineId!));
 
-      onStartupStage?.call('Connecting virtual camera...');
+      stage('Connecting virtual camera...');
       await _virtualCamera?.initialize();
       await _virtualCamera?.start();
-      onStartupStage?.call('Connecting virtual microphone...');
+      stage('Connecting virtual microphone...');
       try {
         await _virtualMicrophone?.initialize();
         await _virtualMicrophone?.start();
@@ -331,7 +339,7 @@ class StudioSession {
           // The provider already released its partial state on failure.
         }
       }
-      onStartupStage?.call('Starting capture devices...');
+      stage('Starting capture devices...');
     } catch (error, stackTrace) {
       try {
         await _teardownEngines();
@@ -375,6 +383,10 @@ class StudioSession {
   /// generation prevents a frame finishing after stop from being published.
   Future<void> processVideoFrame(VideoFrame frame) async {
     if (!_running || _avatarEngine == null) return;
+    _loggedFrameNo++;
+    if (_loggedFrameNo <= 3 || _loggedFrameNo % 60 == 0) {
+      SessionLog.write('video', 'frame #$_loggedFrameNo entered pipeline');
+    }
     final generation = _runGeneration;
 
     // Frame pacing: the capture device may deliver more frames than the

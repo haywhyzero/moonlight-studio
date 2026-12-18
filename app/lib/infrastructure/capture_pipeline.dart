@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../core/logging/session_log.dart';
 import 'camera/ffmpeg_camera_capture.dart';
 import 'camera/camera_format.dart';
 import 'audio/ffmpeg_audio_capture.dart';
@@ -26,8 +27,9 @@ class CapturePipeline {
   FfmpegAudioCapture? _mic;
   StreamSubscription? _videoSub;
   StreamSubscription? _audioSub;
+  int _videoFrameCount = 0;
   late final LatestFrameScheduler<VideoFrame> _videoScheduler =
-      LatestFrameScheduler<VideoFrame>( 
+      LatestFrameScheduler<VideoFrame>(
     process: session.processVideoFrame,
     onError: (error, stackTrace) {
       // A stage inside StudioSession already reported a specific failure
@@ -60,8 +62,21 @@ class CapturePipeline {
     // Ask the device which modes it actually supports before opening it.
     // Guessing 640x360@24 made cameras that only advertise 640x480/720p fail
     // with "Could not set video options" and never start.
-    final formats =
-        await const FfmpegCameraFormats().list(cameraDeviceName);
+    List<CameraFormat> formats = const [];
+    try {
+      formats = await const FfmpegCameraFormats()
+          .list(cameraDeviceName)
+          .timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      formats = const [];
+      SessionLog.write(
+        'capture',
+        'camera format probe timed out after 20s; using FFmpeg defaults',
+      );
+      session.reportCaptureWarning(
+        'Camera format probe timed out after 20s; using FFmpeg defaults.',
+      );
+    }
     final native = chooseCameraFormat(
       formats,
       targetWidth: captureWidth,
@@ -85,7 +100,9 @@ class CapturePipeline {
     _mic = FfmpegAudioCapture(deviceName: microphoneDeviceName);
 
     await _camera!.start();
+    SessionLog.write('capture', 'camera ffmpeg process started');
     await _mic!.start();
+    SessionLog.write('capture', 'microphone ffmpeg process started');
 
     // Keep at most one pending frame, replacing it with newer captures so
     // the pipeline stays bounded and resumes from the freshest available
@@ -95,8 +112,16 @@ class CapturePipeline {
       // bytes waited in FFmpeg's buffer before reaching the scheduler.
       session.metrics.recordCapturedFrame(frame.timestamp);
       session.metrics.recordCaptureQueueDepth(_camera!.queuedFrames);
+      _videoFrameCount++;
+      if (_videoFrameCount <= 3 || _videoFrameCount % 60 == 0) {
+        SessionLog.write(
+          'capture',
+          'video frame #$_videoFrameCount received from ffmpeg',
+        );
+      }
       _videoScheduler.add(frame);
     }, onError: (e) => _reportDeviceError('camera capture', e));
+    SessionLog.write('capture', 'video subscriptions active');
 
     // Audio frames are small (a few KB) and cheap to process compared to
     // video, so they're not gated the same way — dropping audio would be

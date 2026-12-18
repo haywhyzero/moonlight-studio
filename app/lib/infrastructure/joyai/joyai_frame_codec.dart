@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -8,9 +9,50 @@ import '../../domain/models/video_frame.dart';
 /// JPEG encode/decode for the JoyAI wire protocol.
 ///
 /// The official client sends centre-cropped JPEG frames sized to the session
-/// resolution. We do the same. Work runs in a short-lived isolate so a 24 fps
-/// cloud session does not block Flutter's UI/raster threads.
+/// resolution. We do the same. Work runs in long-lived worker isolates so a
+/// 15-24 fps cloud session does not block Flutter's UI/raster threads and
+/// does not pay the isolate-spawn cost (hundreds of ms) on every frame.
 class JoyAiFrameCodec {
+  static const int _poolSize = 2;
+
+  static final List<_CodecWorker> _encodeWorkers = [];
+  static final List<_CodecWorker> _decodeWorkers = [];
+  static int _encodeNext = 0;
+  static int _decodeNext = 0;
+  static int _workerSerial = 0;
+
+  static Future<_CodecWorker> _acquire(bool encode) async {
+    final pool = encode ? _encodeWorkers : _decodeWorkers;
+    if (pool.length < _poolSize) {
+      final serial = _workerSerial++;
+      pool.add(
+          await _CodecWorker._spawn('codec-$serial-${encode ? 'e' : 'd'}'));
+    }
+    var next = encode ? _encodeNext : _decodeNext;
+    final worker = pool[next % pool.length];
+    if (encode) {
+      _encodeNext = (next + 1) % pool.length;
+    } else {
+      _decodeNext = (next + 1) % pool.length;
+    }
+    await worker._sem.acquire();
+    return worker;
+  }
+
+  static void _release(_CodecWorker worker) => worker._sem.release();
+
+  /// Tears down every worker isolate (tests, app shutdown).
+  static Future<void> shutdownWorkers() async {
+    for (final w in [..._encodeWorkers, ..._decodeWorkers]) {
+      w.dispose();
+    }
+    _encodeWorkers.clear();
+    _decodeWorkers.clear();
+    _encodeNext = 0;
+    _decodeNext = 0;
+    _workerSerial = 0;
+  }
+
   /// Centre-crops [frame] to the session aspect ratio, resizes it to
   /// [targetWidth]×[targetHeight], and returns JPEG bytes.
   static Future<Uint8List> encodeJpeg(
@@ -19,18 +61,23 @@ class JoyAiFrameCodec {
     required int targetHeight,
     int quality = 80,
   }) async {
-    final transfer = TransferableTypedData.fromList([frame.bytes]);
-    return Isolate.run(() {
-      return encodeJpegSync(
-        transfer.materialize().asUint8List(),
-        width: frame.width,
-        height: frame.height,
-        format: frame.format,
-        targetWidth: targetWidth,
-        targetHeight: targetHeight,
-        quality: quality,
-      );
-    });
+    final worker = await _acquire(true);
+    try {
+      final transfer = TransferableTypedData.fromList([frame.bytes]);
+      final result = await worker._send({
+        'op': 'encode',
+        'transfer': transfer,
+        'width': frame.width,
+        'height': frame.height,
+        'format': frame.format.index,
+        'targetWidth': targetWidth,
+        'targetHeight': targetHeight,
+        'quality': quality,
+      });
+      return result as Uint8List;
+    } finally {
+      _release(worker);
+    }
   }
 
   static Uint8List encodeJpegSync(
@@ -93,22 +140,23 @@ class JoyAiFrameCodec {
     Uint8List bytes, {
     required DateTime timestamp,
   }) async {
-    final transfer = TransferableTypedData.fromList([bytes]);
-    final result = await Isolate.run(() {
-      final decoded = decodeJpegSync(transfer.materialize().asUint8List());
-      return (
-        width: decoded.width,
-        height: decoded.height,
-        bytes: TransferableTypedData.fromList([decoded.bytes]),
+    final worker = await _acquire(false);
+    try {
+      final transfer = TransferableTypedData.fromList([bytes]);
+      final result = await worker._send({
+        'op': 'decode',
+        'transfer': transfer,
+      }) as ({int width, int height, Uint8List bytes});
+      return VideoFrame(
+        bytes: result.bytes,
+        width: result.width,
+        height: result.height,
+        format: VideoPixelFormat.bgra8888,
+        timestamp: timestamp,
       );
-    });
-    return VideoFrame(
-      bytes: result.bytes.materialize().asUint8List(),
-      width: result.width,
-      height: result.height,
-      format: VideoPixelFormat.bgra8888,
-      timestamp: timestamp,
-    );
+    } finally {
+      _release(worker);
+    }
   }
 
   static ({Uint8List bytes, int width, int height}) decodeJpegSync(
@@ -158,5 +206,158 @@ class JoyAiFrameCodec {
       case VideoPixelFormat.yuv420:
         return null;
     }
+  }
+}
+
+/// A long-lived codec isolate with a one-slot semaphore. [TransferableTypedData]
+/// moves frame bytes in and out without copying, so the per-frame cost is the
+/// actual encode/decode work, not isolate spawn.
+class _CodecWorker {
+  _CodecWorker._(this._receivePort) {
+    _receivePort.listen(_onMessage);
+  }
+
+  /// Completes when the isolate announces its control SendPort.
+  final Completer<void> _handshake = Completer<void>();
+  late final SendPort _port;
+  final ReceivePort _receivePort;
+  final _Semaphore _sem = _Semaphore(1);
+  final Map<int, Completer<Object?>> _pending = {};
+  int _nextId = 1;
+
+  static Future<_CodecWorker> _spawn(String name) async {
+    final receive = ReceivePort();
+    final worker = _CodecWorker._(receive);
+    await Isolate.spawn<_CodecSpawnArgs>(
+      _workerMain,
+      (hostPort: receive.sendPort, name: name),
+      errorsAreFatal: true,
+      debugName: name,
+    );
+    // The isolate announces itself by sending its SendPort over the
+    // control port. Fail loudly instead of hanging if it never does.
+    await worker._handshake.future.timeout(
+      const Duration(seconds: 5),
+      onTimeout: () => throw StateError('codec worker "$name" never started'),
+    );
+    return worker;
+  }
+
+  void _onMessage(dynamic message) {
+    if (message is SendPort) {
+      if (!_handshake.isCompleted) {
+        _port = message;
+        _handshake.complete();
+      }
+      return;
+    }
+    if (message is! Map) return;
+    final id = message['id'];
+    final completer = id is int ? _pending.remove(id) : null;
+    if (completer == null) return;
+    if (message['ok'] == true) {
+      completer.complete(message['result']);
+    } else {
+      completer.completeError(
+        StateError('codec worker failed: ${message['error']}'),
+      );
+    }
+  }
+
+  Future<Object?> _send(Map<String, Object?> request) {
+    final id = _nextId++;
+    final completer = Completer<Object?>();
+    _pending[id] = completer;
+    _port.send({...request, 'id': id});
+    return completer.future;
+  }
+
+  void dispose() {
+    for (final completer in _pending.values) {
+      completer.completeError(StateError('codec worker disposed'));
+    }
+    _pending.clear();
+    _receivePort.close();
+    if (_handshake.isCompleted) {
+      _port.send({'op': 'shutdown', 'id': 0});
+    }
+  }
+
+  static void _workerMain(_CodecSpawnArgs args) {
+    final SendPort hostPort = args.hostPort;
+    final ready = ReceivePort();
+    hostPort.send(ready.sendPort);
+    bool running = true;
+    ready.listen((dynamic message) {
+      if (!running) return;
+      final request = Map<String, Object?>.from(message as Map);
+      final id = request.remove('id');
+      try {
+        switch (request['op']) {
+          case 'encode':
+            final transfer = request['transfer'] as TransferableTypedData;
+            final bytes = JoyAiFrameCodec.encodeJpegSync(
+              transfer.materialize().asUint8List(),
+              width: request['width'] as int,
+              height: request['height'] as int,
+              format: VideoPixelFormat.values[request['format'] as int],
+              targetWidth: request['targetWidth'] as int,
+              targetHeight: request['targetHeight'] as int,
+              quality: request['quality'] as int,
+            );
+            hostPort.send({'ok': true, 'result': bytes, 'id': id});
+          case 'decode':
+            final transfer = request['transfer'] as TransferableTypedData;
+            final result = JoyAiFrameCodec.decodeJpegSync(
+                transfer.materialize().asUint8List());
+            hostPort.send({
+              'ok': true,
+              'result': (
+                width: result.width,
+                height: result.height,
+                bytes: result.bytes,
+              ),
+              'id': id,
+            });
+          case 'shutdown':
+            running = false;
+            ready.close();
+          default:
+            hostPort.send({'ok': false, 'error': 'unknown op', 'id': id});
+        }
+      } catch (error) {
+        hostPort.send({'ok': false, 'error': '$error', 'id': id});
+      }
+    });
+  }
+}
+
+typedef _CodecSpawnArgs = ({SendPort hostPort, String name});
+
+/// Minimal counting semaphore so at most [_CodecWorker._poolSize] frames are
+/// in flight per worker and callers never pile work onto a busy isolate.
+class _Semaphore {
+  _Semaphore(this._max);
+
+  final int _max;
+  int _active = 0;
+  final List<Completer<void>> _waiters = [];
+
+  Future<void> acquire() {
+    if (_active < _max) {
+      _active++;
+      return Future.value();
+    }
+    final completer = Completer<void>();
+    _waiters.add(completer);
+    return completer.future;
+  }
+
+  void release() {
+    if (_waiters.isNotEmpty) {
+      _waiters.removeAt(0).complete();
+      return;
+    }
+    _active--;
   }
 }
