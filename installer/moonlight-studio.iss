@@ -92,6 +92,33 @@ var
   DeleteModels: Boolean;
   DeleteSettings: Boolean;
   RestartRequested: Boolean;
+  UninstallLogPath: String;
+
+// Append one timestamped line to a debug log written during UNINSTALL.
+// If an uninstall ever misbehaves on a user machine (wizard never appears,
+// Error 32), this file shows exactly which step ran last, so the failure
+// can be diagnosed without a remote session. Lives next to the settings
+// when that folder exists, otherwise in {tmp}.
+procedure LogUninstall(const Msg: String);
+var
+  SL: TStringList;
+begin
+  if UninstallLogPath = '' then
+    if DirExists(ExpandConstant('{userappdata}\Aerovyx\Moonlight Studio')) then
+      UninstallLogPath :=
+        ExpandConstant('{userappdata}\Aerovyx\Moonlight Studio\uninstall.log')
+    else
+      UninstallLogPath := ExpandConstant('{tmp}\moonlight-uninstall.log');
+  SL := TStringList.Create();
+  try
+    // LoadFromFile returns False when the log does not exist yet.
+    SL.LoadFromFile(UninstallLogPath);
+    SL.Add(GetDateTimeString('yyyy-mm-dd hh:nn:ss', '-', ':') + ' ' + Msg);
+    SL.SaveToFile(UninstallLogPath);
+  finally
+    SL.Free();
+  end;
+end;
 
 // Fresh-install settings reset: delete settings.json only, keep
 // license.json. Runs during install (CurStepChanged ssPostInstall) so an
@@ -154,38 +181,47 @@ end;
 // the uninstall starts, for both interactive and silent uninstalls.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
- ResultCode: Integer;
+  ResultCode: Integer;
 begin
- // Kill the app and its whole process tree (FFmpeg children included).
- Exec(ExpandConstant('{cmd}'),
-  '/C taskkill /F /IM {#AppExeName} /T', '', SW_HIDE,
-  ewWaitUntilTerminated, ResultCode);
+  LogUninstall('PrepareToInstall: start');
 
- // taskkill returns while the tree is still dying; a process
- // that has not exited yet keeps its executable and DLL handles
- // open, and the file deletion then fails with "Error 32: the
- // process cannot access the file because it is being used by
- // another process". Wait, bounded, until the app is really
- // gone before deleting anything.
- Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-  '-NoProfile -NonInteractive -Command "Wait-Process -Name {#AppProcessName} -Timeout 15 -ErrorAction SilentlyContinue"',
-  '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  // Kill the app and its whole process tree (FFmpeg children included).
+  Exec(ExpandConstant('{cmd}'),
+    '/C taskkill /F /IM {#AppExeName} /T', '', SW_HIDE,
+    ewWaitUntilTerminated, ResultCode);
+  LogUninstall('PrepareToInstall: taskkill rc=' + IntToStr(ResultCode));
 
- // Kill Python workers and portable-runtime processes whose command line
- // or executable path belongs to Moonlight, wherever they run from:
- // staged workers under {app}\python\workers, user-checkout venvs running
- // those scripts, and anything under {localappdata}\Moonlight Studio\engines.
- Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
- '-NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | '
- + 'Where-Object { $_.ExecutablePath -like ''*Moonlight Studio\engines*'' '
- + '-or ($_.Name -like ''python*'' -and ( '
- + '$_.CommandLine -like ''*python\workers*'' '
- + '-or $_.CommandLine -like ''*python/workers*'' )) } | '
- + 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force '
- + '-ErrorAction SilentlyContinue }"', '', SW_HIDE,
- ewWaitUntilTerminated, ResultCode);
+  // taskkill returns while the tree is still dying; a process that has
+  // not exited yet keeps its executable and DLL handles open, and the
+  // file deletion then fails with "Error 32: the process cannot access
+  // the file because it is being used by another process". Wait,
+  // bounded, until the app is really gone before deleting anything.
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command "Wait-Process -Name {#AppProcessName} -Timeout 15 -ErrorAction SilentlyContinue"',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  LogUninstall('PrepareToInstall: wait rc=' + IntToStr(ResultCode));
 
- Result := '';
+  // Kill Python workers and portable-runtime processes whose command line
+  // or executable path belongs to Moonlight, wherever they run from:
+  // staged workers under {app}\python\workers, user-checkout venvs running
+  // those scripts, and anything under {localappdata}\Moonlight Studio\engines.
+  // -OperationTimeout bounds the WMI enumeration: on machines with a stuck
+  // WMI service an unbounded Get-CimInstance hangs forever, and since
+  // PrepareToInstall runs before the uninstall wizard is shown, the user
+  // sees only the UAC prompt and then nothing at all.
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process -OperationTimeout 10 | '
+    + 'Where-Object { $_.ExecutablePath -like ''*Moonlight Studio\engines*'' '
+    + '-or ($_.Name -like ''python*'' -and ( '
+    + '$_.CommandLine -like ''*python\workers*'' '
+    + '-or $_.CommandLine -like ''*python/workers*'' )) } | '
+    + 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force '
+    + '-ErrorAction SilentlyContinue }"', '', SW_HIDE,
+    ewWaitUntilTerminated, ResultCode);
+  LogUninstall('PrepareToInstall: worker kill rc=' + IntToStr(ResultCode));
+
+  Result := '';
+  LogUninstall('PrepareToInstall: end');
 end;
 
 
@@ -249,7 +285,9 @@ begin
   ModelsPath := ExpandConstant('{localappdata}\Moonlight Studio\engines');
   SettingsPath := ExpandConstant('{userappdata}\Aerovyx\Moonlight Studio');
   LegacySettingsPath := ExpandConstant('{userappdata}\com.example\moonlight_studio');
+  LogUninstall('InitializeUninstall: models walk start');
   ModelsBytes := DirectorySizeBytes(ModelsPath);
+  LogUninstall('InitializeUninstall: models walk done');
   HaveSettings := DirExists(SettingsPath) or DirExists(LegacySettingsPath);
 
   // Nothing user-specific to ask about: let the normal uninstaller run.
