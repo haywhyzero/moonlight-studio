@@ -93,26 +93,33 @@ var
   DeleteSettings: Boolean;
   RestartRequested: Boolean;
   UninstallLogPath: String;
+  UninstallLogDir: String;
 
-// Append one timestamped line to a debug log written during UNINSTALL.
-// If an uninstall ever misbehaves on a user machine (wizard never appears,
-// Error 32), this file shows exactly which step ran last, so the failure
-// can be diagnosed without a remote session. Lives next to the settings
-// when that folder exists, otherwise in {tmp}.
+// Append one timestamped line to a debug log written during install and
+// UNINSTALL. If an uninstall ever misbehaves on a user machine (wizard
+// never appears, Error 32), this file shows exactly which step ran last,
+// so the failure can be diagnosed without a remote session. Lives next to
+// the settings when that folder exists, otherwise in {tmp}.
+// Never let logging abort the setup: LoadFromFile raises on a missing
+// file, and SaveToFile raises when the folder is gone, so both are
+// guarded by existence checks.
 procedure LogUninstall(const Msg: String);
 var
   SL: TStringList;
 begin
-  if UninstallLogPath = '' then
-    if DirExists(ExpandConstant('{userappdata}\Aerovyx\Moonlight Studio')) then
-      UninstallLogPath :=
-        ExpandConstant('{userappdata}\Aerovyx\Moonlight Studio\uninstall.log')
-    else
-      UninstallLogPath := ExpandConstant('{tmp}\moonlight-uninstall.log');
+  if UninstallLogPath = '' then begin
+    UninstallLogDir :=
+      ExpandConstant('{userappdata}\Aerovyx\Moonlight Studio');
+    if not DirExists(UninstallLogDir) then
+      UninstallLogDir := ExpandConstant('{tmp}');
+    UninstallLogPath := UninstallLogDir + '\moonlight-uninstall.log';
+  end;
+  if not DirExists(UninstallLogDir) then
+    Exit;
   SL := TStringList.Create();
   try
-    // LoadFromFile returns False when the log does not exist yet.
-    SL.LoadFromFile(UninstallLogPath);
+    if FileExists(UninstallLogPath) then
+      SL.LoadFromFile(UninstallLogPath);
     SL.Add(GetDateTimeString('yyyy-mm-dd hh:nn:ss', '-', ':') + ' ' + Msg);
     SL.SaveToFile(UninstallLogPath);
   finally
