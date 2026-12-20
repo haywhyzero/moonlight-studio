@@ -71,3 +71,6 @@ id_ed25519
 *.pkl
 *.wav
 *.onnx
+# Extracted Beatrice VST3 bundle (downloaded, not redistributable)
+/beatrice_2.0.0-rc.3/
+/beatrice_2.0.0-rc.3_win.zip
