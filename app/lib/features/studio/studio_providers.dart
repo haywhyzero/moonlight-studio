@@ -18,12 +18,21 @@ import '../../infrastructure/audio/ffmpeg_audio_discovery.dart';
 import '../../infrastructure/camera/camera_source.dart';
 import '../../infrastructure/camera/ffmpeg_camera_discovery.dart';
 import '../../infrastructure/capture_pipeline.dart';
+import '../../engines/voice/beatrice/beatrice_voice_engine.dart';
 import '../licensing/license_models.dart';
 import '../licensing/license_providers.dart';
 import '../licensing/plan_limits.dart';
 
-final engineRegistryProvider =
-    Provider<EngineRegistry>((ref) => buildEngineRegistry());
+final engineRegistryProvider = Provider<EngineRegistry>((ref) {
+  BeatriceVoiceEngine.onSourcePitchMeasured = (pitch) {
+    ref.read(appSettingsProvider.notifier).update((settings) {
+      return settings.copyWith(
+        voice: settings.voice.copyWith(beatriceSourcePitch: pitch),
+      );
+    });
+  };
+  return buildEngineRegistry();
+});
 
 /// Engine selection and per-engine settings. Seeded from persisted settings so
 /// a restart resumes the engines the user last chose.

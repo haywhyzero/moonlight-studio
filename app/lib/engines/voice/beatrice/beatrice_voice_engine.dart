@@ -54,6 +54,19 @@ class BeatriceVoiceEngine implements VoiceEngine, VoiceEngineProbe {
   int _voiceIndex = 0;
   List<Map<String, dynamic>> _voices = const [];
 
+  /// Invoked once per session with the measured source pitch, in the model
+  /// pack's pitch units. Wired to app settings in studio_providers so the
+  /// Voice Studio field reflects the measurement.
+  static void Function(double sourcePitch)? onSourcePitchMeasured;
+
+  // Auto-calibration of "Your average pitch" from the live mic, so the
+  // pitch shift needs no manual entry.
+  bool _calibrated = false;
+  DateTime? _calibStartedAt;
+  final Float32List _calibWindow = Float32List(4096);
+  int _calibFill = 0;
+  final List<double> _calibF0 = <double>[];
+
   @override
   String get id => engineId;
 
@@ -153,6 +166,10 @@ class BeatriceVoiceEngine implements VoiceEngine, VoiceEngineProbe {
     }
 
     _voiceIndex = (config.get<num>('voiceIndex') ?? 0).toInt();
+    _calibrated = false;
+    _calibStartedAt = null;
+    _calibFill = 0;
+    _calibF0.clear();
     _queuedInputSamples = 0;
     _pending = Float32List(0);
     _dropped = 0;
@@ -338,6 +355,8 @@ class BeatriceVoiceEngine implements VoiceEngine, VoiceEngineProbe {
       return input;
     }
 
+    if (!_calibrated) _calibratePitch(input);
+
     // The VST needs whole blocks. Allow one second of input credit so the
     // pipeline keeps flowing while the first block is assembled; beyond that,
     // staying live matters more than exact continuity.
@@ -392,6 +411,120 @@ class BeatriceVoiceEngine implements VoiceEngine, VoiceEngineProbe {
       channels: input.channels,
       timestamp: input.timestamp,
     );
+  }
+
+  /// Estimate the speaker's average pitch from the live mic and push it to
+  /// the worker once enough voiced audio has been seen, so the pitch shift
+  /// needs no manual entry. Silent or noisy starts simply time out and the
+  /// saved setting stays in charge.
+  void _calibratePitch(AudioFrame input) {
+    _calibStartedAt ??= DateTime.now();
+    if (DateTime.now().difference(_calibStartedAt!).inSeconds > 20) {
+      _calibrated = true;
+      return;
+    }
+    var pos = 0;
+    while (pos < input.samples.length) {
+      final take = math.min(
+        _calibWindow.length - _calibFill,
+        input.samples.length - pos,
+      );
+      _calibWindow.setRange(
+        _calibFill,
+        _calibFill + take,
+        input.samples,
+        pos,
+      );
+      _calibFill += take;
+      pos += take;
+      if (_calibFill < _calibWindow.length) continue;
+      _calibFill = 0;
+      final f0 = _estimateF0(_calibWindow, input.sampleRate);
+      if (f0 == null) continue;
+      _calibF0.add(f0);
+      if (_calibF0.length >= 16) {
+        _finishCalibration();
+        return;
+      }
+    }
+  }
+
+  /// Normalized-autocorrelation f0 estimate in Hz, or null when unvoiced.
+  static double? _estimateF0(Float32List window, int rate) {
+    const minF0 = 70.0;
+    const maxF0 = 400.0;
+    final n = window.length;
+    final minLag = (rate / maxF0).floor().clamp(2, n - 1);
+    final maxLag = (rate / minF0).ceil().clamp(minLag + 1, n - 1);
+    var energy = 0.0;
+    for (var i = 0; i < n; i++) {
+      energy += window[i] * window[i];
+    }
+    if (energy / n < 1e-4) return null;
+    final values = <double>[];
+    for (var lag = minLag; lag <= maxLag; lag++) {
+      var sum = 0.0;
+      var normA = 0.0;
+      var normB = 0.0;
+      for (var i = 0; i + lag < n; i++) {
+        final a = window[i];
+        final b = window[i + lag];
+        sum += a * b;
+        normA += a * a;
+        normB += b * b;
+      }
+      if (normA <= 0 || normB <= 0) continue;
+      values.add(sum / math.sqrt(normA * normB));
+    }
+    if (values.isEmpty) return null;
+    var bestIndex = 0;
+    for (var k = 1; k < values.length; k++) {
+      if (values[k] > values[bestIndex]) bestIndex = k;
+    }
+    final best = values[bestIndex];
+    if (best < 0.5) return null;
+    // Prefer the first strong local peak at or above half the best lag:
+    // autocorrelation also peaks at multiples of the true period, which
+    // would read an octave too low.
+    for (var k = (bestIndex / 2).floor(); k <= bestIndex; k++) {
+      final isPeak =
+          (k == 0 || values[k] >= values[k - 1]) &&
+          (k == values.length - 1 || values[k] >= values[k + 1]);
+      if (isPeak && values[k] >= 0.9 * best) {
+        return rate / (minLag + k);
+      }
+    }
+    return rate / (minLag + bestIndex);
+  }
+
+  void _finishCalibration() {
+    _calibrated = true;
+    if (_calibF0.length < 8) return;
+    final sorted = _calibF0.toList()..sort();
+    final median = sorted[sorted.length ~/ 2];
+    // The pack's average_pitch values are MIDI-style note numbers (OLUNE's
+    // 50.875 is about 155 Hz), so convert the measured Hz on that scale.
+    final units = 69.0 + 12.0 * (math.log(median / 440.0) / math.ln2);
+    final clamped = (units.clamp(35.0, 70.0) * 8).round() / 8.0;
+    SessionLog.write(
+      'beatrice',
+      'auto source pitch: ${median.toStringAsFixed(1)} Hz -> $clamped',
+    );
+    final ipc = _ipc;
+    if (ipc != null) {
+      try {
+        ipc.send({
+          'type': 'parameters',
+          'values': {
+            'voiceIndex': _voiceIndex,
+            'averageSourcePitch': clamped,
+          },
+        });
+      } catch (_) {
+        // The saved setting stays in charge if the worker is gone.
+      }
+    }
+    onSourcePitchMeasured?.call(clamped);
   }
 
   @override

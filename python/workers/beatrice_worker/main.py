@@ -872,6 +872,50 @@ async def handle(websocket):
             )
             continue
 
+        if message_type == "parameters":
+            if converter is None:
+                await websocket.send(
+                    json.dumps(
+                        {
+                            "type": "error",
+                            "message": degrade_reason
+                            or "Beatrice is not initialized.",
+                        }
+                    )
+                )
+                continue
+            try:
+                values = frame.get("values")
+                values = values if isinstance(values, dict) else {}
+
+                def _opt(key: str) -> float | None:
+                    value = values.get(key)
+                    if value is None:
+                        return None
+                    return float(value)
+
+                await asyncio.to_thread(
+                    converter.processor.set_voice,
+                    int(values.get("voiceIndex", converter.processor.voice_index)),
+                    _opt("averageSourcePitch"),
+                    _opt("formantShift"),
+                    _opt("pitchOffset"),
+                )
+            except Exception as error:  # noqa: BLE001 - keep socket alive
+                await websocket.send(
+                    json.dumps(
+                        {
+                            "type": "error",
+                            "message": f"Parameter update failed: {error}",
+                        }
+                    )
+                )
+                continue
+            ack = {"type": "parameters_ack"}
+            ack.update(converter.processor.describe())
+            await websocket.send(json.dumps(ack))
+            continue
+
         if message_type == "ping":
             await websocket.send(json.dumps({"type": "pong"}))
             continue

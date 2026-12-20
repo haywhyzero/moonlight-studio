@@ -1232,6 +1232,7 @@ class _BeatriceSection extends StatelessWidget {
                   children: [
                     const FieldLabel('Your average pitch'),
                     TextFormField(
+                      key: ValueKey(voice.beatriceSourcePitch),
                       initialValue:
                           voice.beatriceSourcePitch.toStringAsFixed(1),
                       keyboardType: const TextInputType.numberWithOptions(
@@ -1256,9 +1257,10 @@ class _BeatriceSection extends StatelessWidget {
           const SizedBox(height: 4),
           const HintText(
             'Beatrice shifts your voice to the chosen voice by itself: '
-            'shift = target − your pitch + offset. Enter your real speaking '
-            'pitch above — 52.0 is rarely right. Voice changes apply the '
-            'next time you start Studio.',
+            'shift = target − your pitch + offset. While a session runs, '
+            'Beatrice measures your pitch from the mic and fills this in '
+            'automatically — the field is only a fallback for silent '
+            'starts.',
           ),
           const SizedBox(height: 10),
           Row(
