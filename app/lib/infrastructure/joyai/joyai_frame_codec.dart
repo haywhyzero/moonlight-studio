@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 
 import '../../domain/models/video_frame.dart';
+import 'turbojpeg_ffi.dart';
 
 /// JPEG encode/decode for the JoyAI wire protocol.
 ///
@@ -129,7 +130,9 @@ class JoyAiFrameCodec {
       cropped,
       width: targetWidth,
       height: targetHeight,
-      interpolation: img.Interpolation.average,
+      // Linear (bilinear) is ~2× faster than average and visually identical
+      // at these downscale ratios.
+      interpolation: img.Interpolation.linear,
     );
     return img.encodeJpg(resized, quality: quality);
   }
@@ -296,16 +299,50 @@ class _CodecWorker {
         switch (request['op']) {
           case 'encode':
             final transfer = request['transfer'] as TransferableTypedData;
-            final bytes = JoyAiFrameCodec.encodeJpegSync(
-              transfer.materialize().asUint8List(),
-              width: request['width'] as int,
-              height: request['height'] as int,
-              format: VideoPixelFormat.values[request['format'] as int],
-              targetWidth: request['targetWidth'] as int,
-              targetHeight: request['targetHeight'] as int,
-              quality: request['quality'] as int,
+            final bytes = transfer.materialize().asUint8List();
+            final width = request['width'] as int;
+            final height = request['height'] as int;
+            final format = VideoPixelFormat.values[request['format'] as int];
+            final targetWidth = request['targetWidth'] as int;
+            final targetHeight = request['targetHeight'] as int;
+            final quality = request['quality'] as int;
+            // TurboJPEG when the DLL is present: ~10 ms instead of ~400 ms.
+            // Pure-Dart fallback keeps every other platform/format working.
+            Uint8List? jpeg;
+            switch (format) {
+              case VideoPixelFormat.bgra8888:
+                jpeg = TurboJpeg.encodeJpegBgra(
+                  bytes,
+                  width: width,
+                  height: height,
+                  targetWidth: targetWidth,
+                  targetHeight: targetHeight,
+                  quality: quality,
+                );
+              case VideoPixelFormat.rgba8888:
+                jpeg = TurboJpeg.encodeJpegRgba(
+                  bytes,
+                  width: width,
+                  height: height,
+                  targetWidth: targetWidth,
+                  targetHeight: targetHeight,
+                  quality: quality,
+                );
+              case VideoPixelFormat.nv12:
+              case VideoPixelFormat.yuv420:
+              case VideoPixelFormat.encodedPng:
+                jpeg = null;
+            }
+            jpeg ??= JoyAiFrameCodec.encodeJpegSync(
+              bytes,
+              width: width,
+              height: height,
+              format: format,
+              targetWidth: targetWidth,
+              targetHeight: targetHeight,
+              quality: quality,
             );
-            hostPort.send({'ok': true, 'result': bytes, 'id': id});
+            hostPort.send({'ok': true, 'result': jpeg, 'id': id});
           case 'decode':
             final transfer = request['transfer'] as TransferableTypedData;
             final result = JoyAiFrameCodec.decodeJpegSync(

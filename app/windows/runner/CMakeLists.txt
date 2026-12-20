@@ -38,3 +38,13 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# Bundle libjpeg-turbo next to the exe (TurboJPEG FFI fast JPEG encode;
+# turbojpeg.dll loads jpeg8.dll from the same directory).
+add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${CMAKE_CURRENT_SOURCE_DIR}/turbojpeg.dll"
+    "${CMAKE_CURRENT_SOURCE_DIR}/jpeg8.dll"
+    "${CMAKE_CURRENT_SOURCE_DIR}/libjpeg-turbo-LICENSE.txt"
+    $<TARGET_FILE_DIR:${BINARY_NAME}>
+)

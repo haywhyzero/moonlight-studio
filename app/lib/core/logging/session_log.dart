@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
+import '../../app/branding.dart';
+
 /// Append-only diagnostics log for one application run.
 ///
 /// `flutter run` keeps its console output only in the terminal, so testers
@@ -70,7 +72,7 @@ class SessionLog {
       _bytesWritten = 0;
       write(
         'app',
-        'session start pid=$pid ${Platform.operatingSystemVersion} '
+        'session start pid=$pid version=${AppVersion.current} ${Platform.operatingSystemVersion} '
         'cwd=${Directory.current.path}',
       );
     } catch (_) {

@@ -676,12 +676,17 @@ class JoyAiAvatarEngine implements AvatarEngine {
 
     _encodeInFlight = true;
     try {
+      final encT0 = DateTime.now();
       final jpeg = await JoyAiFrameCodec.encodeJpeg(
         sourceFrame,
         targetWidth: config.width,
         targetHeight: config.height,
         quality: 50,
       );
+      final encMs = DateTime.now().difference(encT0).inMilliseconds;
+      if (encMs >= 100) {
+        SessionLog.write('joyai', 'encode_ms=$encMs frame=${sourceFrame.width}x${sourceFrame.height}');
+      }
       if (_stopping || _disposed) return fallback;
       // Encode may have taken >150 ms on a slow uplink/CPU: drop stale.
       final blockedAfter = processor.blockedReason(

@@ -96,13 +96,15 @@ class JoyAiFrameProcessor {
     _dropCounts[reason] = (_dropCounts[reason] ?? 0) + 1;
   }
 
-  /// Max age of a captured frame before it is dropped as stale (300 ms).
+  /// Max age of a captured frame before it is dropped as stale (500 ms).
   ///
   /// History: at 150 ms every frame was dropped on a loaded machine —
   /// capture → motion tracking → avatar process already exceeds 150 ms
   /// before the send decision, and minutes of `frames_in=0` followed.
-  /// 300 ms still sheds truly stale video without starving the wire.
-  static const maxFrameAgeMs = 300;
+  /// 300 ms still dropped most frames because the ONNX motion tracker
+  /// (Python IPC) adds 200–400 ms; 500 ms lets frames through while still
+  /// shedding truly stale video (>½ second old).
+  static const maxFrameAgeMs = 500;
 
   /// Why a send would be refused right now, or null if it may proceed.
   /// [captureMs] is the capture wall-clock (ms since epoch).

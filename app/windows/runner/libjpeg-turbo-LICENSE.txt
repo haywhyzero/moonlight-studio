@@ -1,0 +1,18 @@
+libjpeg-turbo 2.1.5.1 (turbojpeg.dll, jpeg8.dll)
+Source: https://github.com/libjpeg-turbo/libjpeg-turbo (win-64 conda-forge build)
+License: BSD-3-Clause (libjpeg-turbo project) + IJG license + Zlib license.
+
+Copyright (C) 2009-2015, 2017, 2020-2021, 2023-2024 D. R. Commander.
+Copyright (C) 1991-2024 The Independent JPEG Group.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the conditions in the upstream
+LICENSE.md are met: redistributions of source code must retain the above
+copyright notice; binary redistributions must reproduce it in the
+documentation or accompanying materials. Neither the name of the
+libjpeg-turbo Project nor the names of its contributors may be used to
+endorse products derived from this software without specific prior
+written permission.
+
+These DLLs are used by Moonlight Studio solely for JPEG frame encoding
+(see lib/infrastructure/joyai/turbojpeg_ffi.dart).

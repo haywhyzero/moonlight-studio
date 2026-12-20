@@ -388,6 +388,7 @@ class StudioSession {
       SessionLog.write('video', 'frame #$_loggedFrameNo entered pipeline');
     }
     final generation = _runGeneration;
+    final stageT0 = _clock();
 
     // Frame pacing: the capture device may deliver more frames than the
     // engine can (or should) consume. A deliberate skip is counted as a
@@ -414,6 +415,7 @@ class StudioSession {
       }
       if (!_running || generation != _runGeneration) return;
     }
+    final motionDone = _clock();
 
     VideoFrame output;
     try {
@@ -423,6 +425,7 @@ class StudioSession {
       rethrow;
     }
     if (!_running || generation != _runGeneration) return;
+    final avatarDone = _clock();
 
     if (_lipSyncEngine != null && _latestAudioFrame != null) {
       try {
@@ -433,6 +436,7 @@ class StudioSession {
       }
       if (!_running || generation != _runGeneration) return;
     }
+    final lipSyncDone = _clock();
 
     metrics.recordFrame(frame.timestamp);
     previewController.add(output);
@@ -441,6 +445,21 @@ class StudioSession {
     } catch (error, stackTrace) {
       _reportStageFailure('virtual camera', error, stackTrace);
       rethrow;
+    }
+    final vcamDone = _clock();
+    // Per-stage cost, logged every 30th frame: shows which stage of the
+    // serial pipeline is aging frames before the next one is processed.
+    if (_loggedFrameNo % 30 == 0) {
+      SessionLog.write(
+        'video',
+        'stage timing frame=#$_loggedFrameNo '
+        'pre=${stageT0.difference(frame.timestamp).inMilliseconds}ms '
+        'motion=${motionDone.difference(stageT0).inMilliseconds}ms '
+        'avatar=${avatarDone.difference(motionDone).inMilliseconds}ms '
+        'lipsync=${lipSyncDone.difference(avatarDone).inMilliseconds}ms '
+        'vcam=${vcamDone.difference(lipSyncDone).inMilliseconds}ms '
+        'total=${vcamDone.difference(stageT0).inMilliseconds}ms',
+      );
     }
     _reportVirtualCameraState();
     if (_virtualCamera?.unavailableReason == null) _reportRecoveredIfNeeded();

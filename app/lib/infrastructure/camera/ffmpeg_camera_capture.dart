@@ -80,7 +80,11 @@ class FfmpegCameraCapture {
     final inputWidth = native?.width ?? width;
     final inputHeight = native?.height ?? height;
     final inputFps = native?.fps ?? fps;
-    final needsScale = inputWidth != width || inputHeight != height;
+    // Always scale to the target resolution, even if the native mode matches.
+    // This ensures the frame bytes we hand to the encoder are already the
+    // right size, so JPEG encode is cheap instead of downsampling a 720p
+    // camera frame to 360p every time.
+    const needsScale = true;
 
     // Capture stays top-down: the preview and every other pipeline stage must
     // see the camera exactly as FFmpeg delivers it. The virtual camera's
