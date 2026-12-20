@@ -10,6 +10,7 @@ import '../../app/theme/moonlight_theme.dart';
 import '../../app/widgets/studio_ui.dart';
 import '../../infrastructure/runtime/runtime_paths.dart';
 import '../../infrastructure/voice/beatrice_environment_probe.dart';
+import '../../infrastructure/voice/beatrice_voice_catalog.dart';
 import '../../infrastructure/voice/meanvc2_environment_probe.dart';
 import '../../infrastructure/voice/seedvc_environment_probe.dart';
 import 'voice_effect_labels.dart';
@@ -58,6 +59,43 @@ class _VoiceStudioDialogState extends ConsumerState<VoiceStudioDialog> {
     _preview?.kill();
     _profileName.dispose();
     super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _autoFillBeatricePaths();
+    });
+  }
+
+  /// Populates the Beatrice path fields from packs the Models tab installed.
+  ///
+  /// The catalog binds these settings on install, but a pack placed by hand
+  /// (or installed before the binding existed) leaves the fields empty even
+  /// though `engines/beatrice-model-pack` is on disk.
+  void _autoFillBeatricePaths() {
+    if (!mounted) return;
+    final voice = ref.read(appSettingsProvider).voice;
+    VoiceSettings? next;
+    if (voice.beatriceModelPath.trim().isEmpty) {
+      final managed = managedModelDirectory('beatrice-model-pack') ??
+          managedModelDirectory('beatrice-vst3');
+      if (managed != null) {
+        next = (next ?? voice).copyWith(beatriceModelPath: managed);
+      }
+    }
+    if (voice.beatriceVstPath.trim().isEmpty) {
+      final managed = managedModelDirectory('beatrice-vst3');
+      if (managed != null) {
+        next = (next ?? voice).copyWith(beatriceVstPath: managed);
+      }
+    }
+    if (next != null) {
+      ref.read(appSettingsProvider.notifier).update(
+        (settings) => settings.copyWith(voice: next),
+      );
+    }
   }
 
   @override
@@ -364,8 +402,12 @@ class _VoiceStudioDialogState extends ConsumerState<VoiceStudioDialog> {
         voice.beatricePythonExecutable,
         'beatrice-vst3',
       ),
-      vstPath: voice.beatriceVstPath,
-      modelPath: voice.beatriceModelPath,
+      vstPath: BeatriceEnvironmentProbe.resolveVstPath(
+        voice.beatriceVstPath,
+      ),
+      modelPath: BeatriceEnvironmentProbe.resolveModelPath(
+        voice.beatriceModelPath,
+      ),
     );
     if (!mounted) return;
     setState(() {
@@ -1034,15 +1076,31 @@ class _BeatriceSection extends StatelessWidget {
     required this.onCheck,
   });
 
+  /// Dropdown label: voice name, curated gender when known, and the target's
+  /// average pitch (same unit as "Your average pitch", so the gap between the
+  /// two roughly is the pitch shift Beatrice will apply).
+  static String _voiceLabel(BeatriceVoiceInfo item) {
+    final curation = BeatriceVoiceCatalog.forVoice(item.name);
+    final parts = <String>[item.name];
+    if (curation?.gender != null) parts.add(curation!.gender);
+    parts.add('avg ${item.averagePitch.toStringAsFixed(1)}');
+    return '${parts.join(' · ')} (ID ${item.index})';
+  }
+
   @override
   Widget build(BuildContext context) {
     final voices = environment?.voices ?? const <BeatriceVoiceInfo>[];
     final voiceItems = <int, String>{
-      for (final item in voices) item.index: '${item.name} (ID ${item.index})',
+      for (final item in voices) item.index: _voiceLabel(item),
     };
     if (!voiceItems.containsKey(voice.beatriceVoice)) {
       voiceItems[voice.beatriceVoice] = 'ID ${voice.beatriceVoice}';
     }
+    var selectedName = '';
+    for (final item in voices) {
+      if (item.index == voice.beatriceVoice) selectedName = item.name;
+    }
+    final selectedCuration = BeatriceVoiceCatalog.forVoice(selectedName);
 
     return StudioPanel(
       padding: const EdgeInsets.all(14),
@@ -1074,13 +1132,38 @@ class _BeatriceSection extends StatelessWidget {
           const SizedBox(height: 10),
           const FieldLabel('Model pack TOML'),
           TextFormField(
+            key: ValueKey(voice.beatriceModelPath),
             initialValue: voice.beatriceModelPath,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               hintText: r'C:\VST3\models\beatrice_paraphernalia_*.toml',
+              suffixIcon: IconButton(
+                icon: const Icon(Icons.folder_open, size: 18),
+                tooltip: 'Browse for a model pack TOML',
+                onPressed: () async {
+                  final result = await FilePicker.platform.pickFiles(
+                    dialogTitle: 'Select the Beatrice model pack TOML',
+                    type: FileType.custom,
+                    allowedExtensions: const ['toml'],
+                  );
+                  final files = result?.files ?? const <PlatformFile>[];
+                  if (files.isEmpty) return;
+                  final path = files.first.path;
+                  if (path != null) {
+                    onChanged((v) => v.copyWith(beatriceModelPath: path));
+                  }
+                },
+              ),
             ),
             onChanged: (value) => onChanged(
               (v) => v.copyWith(beatriceModelPath: value.trim()),
             ),
+          ),
+          const SizedBox(height: 4),
+          const HintText(
+            'Packs installed from the Models tab fill this in automatically. '
+            'Community packs from the Beatrice 2 model distribution list '
+            '(prj-beatrice.com) work too — browse to the .toml inside the '
+            'pack folder.',
           ),
           const SizedBox(height: 10),
           const FieldLabel('Python interpreter'),
@@ -1107,9 +1190,38 @@ class _BeatriceSection extends StatelessWidget {
                       hint: 'Check the environment to list voices',
                       onChanged: (value) {
                         if (value == null) return;
-                        onChanged((v) => v.copyWith(beatriceVoice: value));
+                        final name = voices
+                            .firstWhere(
+                              (item) => item.index == value,
+                              orElse: () => const BeatriceVoiceInfo(
+                                index: -1,
+                                name: '',
+                                averagePitch: 0,
+                              ),
+                            )
+                            .name;
+                        final curation = BeatriceVoiceCatalog.forVoice(name);
+                        onChanged((v) {
+                          if (curation == null) {
+                            return v.copyWith(beatriceVoice: value);
+                          }
+                          // Picking a known voice applies its curated
+                          // starting point. The worker still computes the
+                          // actual shift from the target's average pitch.
+                          return v.copyWith(
+                            beatriceVoice: value,
+                            beatriceFormantShift:
+                                curation.recommendedFormantShift,
+                            beatricePitchOffset: curation.recommendedPitchOffset,
+                          );
+                        });
                       },
                     ),
+                    if (selectedCuration != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: HintText(selectedCuration.note),
+                      ),
                   ],
                 ),
               ),
@@ -1140,6 +1252,13 @@ class _BeatriceSection extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 4),
+          const HintText(
+            'Beatrice shifts your voice to the chosen voice by itself: '
+            'shift = target − your pitch + offset. Enter your real speaking '
+            'pitch above — 52.0 is rarely right. Voice changes apply the '
+            'next time you start Studio.',
           ),
           const SizedBox(height: 10),
           Row(

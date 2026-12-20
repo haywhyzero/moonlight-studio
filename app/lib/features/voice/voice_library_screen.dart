@@ -332,8 +332,12 @@ class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen> {
           voice.beatricePythonExecutable,
           'beatrice-vst3',
         ),
-        vstPath: voice.beatriceVstPath,
-        modelPath: voice.beatriceModelPath,
+        vstPath: BeatriceEnvironmentProbe.resolveVstPath(
+          voice.beatriceVstPath,
+        ),
+        modelPath: BeatriceEnvironmentProbe.resolveModelPath(
+          voice.beatriceModelPath,
+        ),
       );
       if (!mounted) return;
       setState(() {

@@ -45,6 +45,31 @@ class BeatriceEnvironmentProbe {
     'embedding_setter.bin',
   ];
 
+  /// The model pack the Models tab installs, when no explicit path is set.
+  ///
+  /// The catalog binds `voice.beatriceModelPath` on install, but a pack placed
+  /// manually (or an install from before the binding existed) leaves the field
+  /// empty; the managed `engines/beatrice-model-pack` folder is the fallback,
+  /// and the default pack inside the VST3 bundle comes last.
+  static String resolveModelPath(String configured, {Directory? enginesRoot}) {
+    final trimmed = configured.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+    return managedModelDirectory(
+      'beatrice-model-pack',
+      enginesRoot: enginesRoot,
+    ) ??
+        managedModelDirectory('beatrice-vst3', enginesRoot: enginesRoot) ??
+        '';
+  }
+
+  /// The VST3 the Models tab installs, when no explicit path is set.
+  static String resolveVstPath(String configured, {Directory? enginesRoot}) {
+    final trimmed = configured.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+    return managedModelDirectory('beatrice-vst3', enginesRoot: enginesRoot) ??
+        '';
+  }
+
   Future<BeatriceEnvironmentResult> check({
     required String pythonExecutable,
     required String vstPath,
