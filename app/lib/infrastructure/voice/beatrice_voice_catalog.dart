@@ -64,6 +64,16 @@ class BeatriceVoiceCatalog {
         note: 'Male, English-oriented character voice.',
       ),
     ),
+ // beatrice_paraphernalia_jvs (inside the official VST3 zip): 100 voices
+ // from the JVS corpus, an all-female Japanese voice library.
+ _KnownVoice(
+ match: 'jvs',
+ curation: BeatriceVoiceCuration(
+ gender: 'female',
+ note: 'JVS corpus voice. Start with formant 0 and adjust the pitch '
+ 'offset until it feels right.',
+ ),
+ ),
   ];
 
   /// Curation for a voice by name, or `null` when the voice is unknown.
