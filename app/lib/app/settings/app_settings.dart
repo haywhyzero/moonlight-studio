@@ -627,6 +627,41 @@ const kDefaultCloudServerUrl = String.fromEnvironment(
   defaultValue: 'https://moonlightapi.aerovyx.net',
 );
 
+class UpdateSettings {
+  /// Poll the release manifest on startup.
+  final bool autoCheck;
+
+  /// Version whose update notice the user dismissed; null never dismissed.
+  final String? dismissedVersion;
+
+  const UpdateSettings({this.autoCheck = true, this.dismissedVersion});
+
+  UpdateSettings copyWith({
+    bool? autoCheck,
+    String? dismissedVersion,
+    bool clearDismissed = false,
+  }) =>
+      UpdateSettings(
+        autoCheck: autoCheck ?? this.autoCheck,
+        dismissedVersion:
+            clearDismissed ? null : dismissedVersion ?? this.dismissedVersion,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'autoCheck': autoCheck,
+        if (dismissedVersion != null) 'dismissedVersion': dismissedVersion,
+      };
+
+  factory UpdateSettings.fromJson(Map<String, dynamic> json) =>
+      UpdateSettings(
+        autoCheck: json['autoCheck'] is bool
+            ? json['autoCheck'] as bool
+            : true,
+        dismissedVersion:
+            json['dismissedVersion'] is String ? json['dismissedVersion'] : null,
+      );
+}
+
 class AppSettings {
   static const int schemaVersion = 1;
 
@@ -636,6 +671,7 @@ class AppSettings {
   final CloudSettings cloud;
   final VoiceSettings voice;
   final AccountSettings account;
+  final UpdateSettings update;
   final List<VoiceProfileRecord> voiceProfiles;
 
   const AppSettings({
@@ -645,6 +681,7 @@ class AppSettings {
     this.cloud = const CloudSettings(),
     this.voice = const VoiceSettings(),
     this.account = const AccountSettings(),
+    this.update = const UpdateSettings(),
     this.voiceProfiles = const [],
   });
 
@@ -655,6 +692,7 @@ class AppSettings {
     CloudSettings? cloud,
     VoiceSettings? voice,
     AccountSettings? account,
+    UpdateSettings? update,
     List<VoiceProfileRecord>? voiceProfiles,
   }) =>
       AppSettings(
@@ -664,6 +702,7 @@ class AppSettings {
         cloud: cloud ?? this.cloud,
         voice: voice ?? this.voice,
         account: account ?? this.account,
+        update: update ?? this.update,
         voiceProfiles: voiceProfiles ?? this.voiceProfiles,
       );
 
@@ -675,6 +714,7 @@ class AppSettings {
         'cloud': cloud.toJson(),
         'voice': voice.toJson(),
         'account': account.toJson(),
+      'update': update.toJson(),
         'voiceProfiles': [for (final p in voiceProfiles) p.toJson()],
       };
 
@@ -697,6 +737,9 @@ class AppSettings {
         account: _map(json['account']) == null
             ? const AccountSettings()
             : AccountSettings.fromJson(_map(json['account'])!),
+        update: _map(json['update']) == null
+            ? const UpdateSettings()
+            : UpdateSettings.fromJson(_map(json['update'])!),
         voiceProfiles: [
           for (final raw in (json['voiceProfiles'] as List? ?? const []))
             if (raw is Map)

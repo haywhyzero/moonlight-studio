@@ -9,7 +9,7 @@ abstract final class AppVersion {
     'APP_VERSION',
     defaultValue: '',
   );
-  static const String fallback = '1.1.4';
+  static const String fallback = '1.1.9';
   static const String current = _defined == '' ? fallback : _defined;
   static const String label = 'v$current';
 }

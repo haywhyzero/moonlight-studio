@@ -19,6 +19,7 @@ import '../licensing/requirements_service.dart';
 import '../licensing/subscription_dialog.dart';
 import '../models/model_providers.dart';
 import '../studio/studio_providers.dart';
+import '../updates/update_providers.dart';
 import '../voice/voice_effect_labels.dart';
 import '../voice/voice_studio_dialog.dart';
 
@@ -38,6 +39,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ('Audio', Icons.mic_none),
     ('Account', Icons.key_outlined),
     ('Cloud', Icons.cloud_outlined),
+    ('Updates', Icons.system_update_alt),
     ('About', Icons.info_outline),
   ];
 
@@ -137,6 +139,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         2 => const _AudioSettings(),
         3 => const _AccountSettingsPanel(),
         4 => const _CloudSettingsPanel(),
+  5 => const _UpdatesSettings(),
         _ => const _AboutSettings(),
       };
 }
@@ -1481,6 +1484,121 @@ class _CloudSettingsPanelState extends ConsumerState<_CloudSettingsPanel> {
     if (cloud.mockMode) return 'MOCK';
     if (!cloud.isConfigured) return 'NOT CONFIGURED';
     return status.state.label.toUpperCase();
+  }
+}
+
+class _UpdatesSettings extends ConsumerWidget {
+  const _UpdatesSettings();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(appSettingsProvider);
+    final update = ref.watch(updateControllerProvider);
+    final controller = ref.read(updateControllerProvider.notifier);
+
+    return StudioPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionHeader('Updates'),
+          const SizedBox(height: MoonlightSpacing.sm),
+          const Text(
+            'Moonlight Studio checks the release feed for a newer version. '
+            'Updates download the signed installer, verify its SHA-256, '
+            'and restart the app automatically.',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.55,
+              color: MoonlightPalette.textSecondary,
+            ),
+          ),
+          const SizedBox(height: MoonlightSpacing.md),
+          const KeyValueRow(
+            'Installed',
+            'Moonlight Studio ${AppVersion.current}',
+          ),
+          if (update.latest != null) ...[
+            KeyValueRow('Latest', 'v${update.latest!.version}'),
+            if (update.latest!.releasedAt.isNotEmpty)
+              KeyValueRow('Released', update.latest!.releasedAt),
+            if (update.latest!.sizeBytes > 0)
+              KeyValueRow(
+                'Download',
+                '${(update.latest!.sizeBytes / 1048576).toStringAsFixed(1)} MB',
+              ),
+            if (update.latest!.notes.isNotEmpty)
+              KeyValueRow('Notes', update.latest!.notes),
+          ],
+          const Divider(height: 28),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            value: settings.update.autoCheck,
+            onChanged: (value) => ref
+                .read(appSettingsProvider.notifier)
+                .update((current) {
+                  return current.copyWith(
+                    update: current.update.copyWith(autoCheck: value),
+                  );
+                }),
+            title: const Text('Check for updates on startup'),
+            subtitle: const Text(
+              'Shows a notice when a newer version is available.',
+            ),
+          ),
+          const SizedBox(height: MoonlightSpacing.sm),
+          Row(
+            children: [
+              FilledButton.tonal(
+                onPressed: update.busy
+                    ? null
+                    : () => controller.check(),
+                child: Text(
+                  update.phase == UpdatePhase.checking
+                      ? 'Checking…'
+                      : 'Check for updates',
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (update.phase == UpdatePhase.available)
+                FilledButton(
+                  onPressed: update.busy
+                      ? null
+                      : () => controller.downloadAndInstall(),
+                  child: update.phase == UpdatePhase.downloading
+                      ? Text(
+                          'Downloading ${(update.progress * 100).toStringAsFixed(0)}%…',
+                        )
+                      : const Text('Download & install'),
+                ),
+            ],
+          ),
+          if (update.phase == UpdatePhase.downloading) ...[
+            const SizedBox(height: MoonlightSpacing.sm),
+            LinearProgressIndicator(value: update.progress.clamp(0.0, 1.0)),
+          ],
+          if (update.phase == UpdatePhase.upToDate) ...[
+            const SizedBox(height: MoonlightSpacing.sm),
+            const Text(
+              'You are running the latest version.',
+              style: TextStyle(
+                fontSize: 12,
+                color: MoonlightPalette.success,
+              ),
+            ),
+          ],
+          if (update.phase == UpdatePhase.error) ...[
+            const SizedBox(height: MoonlightSpacing.sm),
+            Text(
+              update.message ?? 'Update failed.',
+              style: const TextStyle(
+                fontSize: 12,
+                color: MoonlightPalette.warning,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/models/models_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/studio/studio_screen.dart';
+import '../../features/updates/update_providers.dart';
 import '../../features/voice/voice_library_screen.dart';
 import '../branding.dart';
 import '../settings/settings_providers.dart';
@@ -26,6 +27,53 @@ class AppShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final section = ref.watch(appSectionProvider);
+
+    // Update manager: one startup check (if enabled) and a popup notice
+    // whenever the controller reports a newer version.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(updateControllerProvider.notifier).autoCheckOnce();
+    });
+    ref.listen<UpdateState>(updateControllerProvider, (previous, next) {
+      final version = next.latest?.version;
+      if (next.phase != UpdatePhase.available ||
+          version == null ||
+          ref.read(appSettingsProvider).update.dismissedVersion == version) {
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 14),
+              content: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Moonlight Studio $version is available — you are '
+                      'on ${AppVersion.current}.',
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: () => ref
+                        .read(updateControllerProvider.notifier)
+                        .downloadAndInstall(),
+                    child: const Text('Update'),
+                  ),
+                  TextButton(
+                    onPressed: () => ref
+                        .read(updateControllerProvider.notifier)
+                        .dismiss(version),
+                    child: const Text('Later'),
+                  ),
+                ],
+              ),
+            ),
+          );
+      });
+    });
 
     return Scaffold(
       backgroundColor: MoonlightPalette.background,
