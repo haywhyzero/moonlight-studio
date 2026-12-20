@@ -169,7 +169,8 @@
         "referer": "https://prj-beatrice.com/"
       },
       "settings": [
-        { "field": "voice.beatriceVstPath", "path": "beatrice_2.0.0-rc.3.vst3" }
+        { "field": "voice.beatriceVstPath", "path": "beatrice_2.0.0-rc.3.vst3" }, 
+      { "field": "voice.beatriceModelPath", "path": "beatrice_paraphernalia_jvs/beatrice_paraphernalia_jvs.toml" }
       ],
       "verify": [
         "beatrice_2.0.0-rc.3.vst3/Contents/x86_64-win/beatrice_2.0.0-rc.3.vst3"

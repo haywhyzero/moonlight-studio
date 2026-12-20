@@ -254,12 +254,27 @@ print(json.dumps({
     final path = _normalize(raw);
     final type = FileSystemEntity.typeSync(path);
     if (type == FileSystemEntityType.directory) {
-      final candidates = Directory(path)
-          .listSync()
-          .whereType<File>()
-          .where((file) => file.path.toLowerCase().endsWith('.toml'))
-          .toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
+    // The VST3 bundle installs its default pack one level down
+    // (beatrice_paraphernalia_*.toml), so search a couple of subfolders and
+    // prefer a paraphernalia pack over stray TOMLs.
+    final candidates = <File>[];
+    void search(Directory dir, int depth) {
+      for (final file in dir.listSync().whereType<File>()) {
+        if (file.path.toLowerCase().endsWith('.toml')) candidates.add(file);
+      }
+      if (depth >= 2) return;
+      for (final entry in dir.listSync().whereType<Directory>()) {
+        search(entry, depth + 1);
+      }
+    }
+
+    search(Directory(path), 0);
+    candidates.sort((a, b) {
+      final aNamed = a.path.toLowerCase().contains('paraphernalia') ? 0 : 1;
+      final bNamed = b.path.toLowerCase().contains('paraphernalia') ? 0 : 1;
+      if (aNamed != bNamed) return aNamed - bNamed;
+      return a.path.compareTo(b.path);
+    });
       if (candidates.isEmpty) {
         return _ResolvedPath(
           error: 'The model pack folder has no .toml file: $path',
