@@ -103,7 +103,14 @@ class UpdateService {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15);
     try {
-      final request = await client.getUrl(Uri.parse(manifest.url));
+      // The download host sits behind an edge cache that keeps serving the
+      // previous installer after an update lands; the version query busts it
+      // (the manifest itself is already fetched with a cache-buster).
+      final uri = Uri.parse(
+        '${manifest.url}${manifest.url.contains('?') ? '&' : '?'}'
+        'v=${Uri.encodeComponent(manifest.version)}',
+      );
+      final request = await client.getUrl(uri);
       final response = await request.close();
       if (response.statusCode != 200) {
         throw UpdateException(

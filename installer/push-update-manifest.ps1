@@ -29,9 +29,13 @@ if (-not (Test-Path $ExePath)) {
 $hash = (Get-FileHash -Algorithm SHA256 -Path $ExePath).Hash
 $size = (Get-Item $ExePath).Length
 
+# Versioned object name: the bare MoonlightStudio-setup.exe URL is edge
+# cached and can keep serving an old installer after an update lands.
+$objectName = "windows/MoonlightStudio-$Version-setup.exe"
+
 $manifest = [ordered]@{
     version    = $Version
-    url        = "$PublicBase/windows/MoonlightStudio-setup.exe"
+    url        = "$PublicBase/$objectName"
     sha256     = $hash.ToLowerInvariant()
     sizeBytes  = $size
     notes      = $Notes
@@ -46,12 +50,20 @@ Write-Host $manifest
 
 # Retry: R2 puts via wrangler occasionally time out.
 for ($i = 1; $i -le 3; $i++) {
-    & wrangler r2 object put "$Bucket/windows/latest.json" --file $manifestFile --remote
+    & wrangler r2 object put "$Bucket/$objectName" --file $ExePath --content-type application/octet-stream --remote
     if ($LASTEXITCODE -eq 0) { break }
     Write-Host "Attempt $i failed; retrying..."
     Start-Sleep -Seconds 3
 }
-if ($LASTEXITCODE -ne 0) { throw 'wrangler upload failed after 3 attempts' }
+if ($LASTEXITCODE -ne 0) { throw "wrangler upload of $objectName failed after 3 attempts" }
+
+for ($i = 1; $i -le 3; $i++) {
+    & wrangler r2 object put "$Bucket/windows/latest.json" --file $manifestFile --remote
+    if ($LASTEXITCODE -eq 0) { break }
+    Write-Host "Manifest attempt $i failed; retrying..."
+    Start-Sleep -Seconds 3
+}
+if ($LASTEXITCODE -ne 0) { throw 'wrangler manifest upload failed after 3 attempts' }
 
 # Verify what landed, since the edge cache can be stale.
 $check = Invoke-RestMethod -Uri "$PublicBase/windows/latest.json?v=$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())"
