@@ -36,6 +36,17 @@ class BeatriceEnvironmentResult {
   });
 }
 
+/// One installed model pack the user can switch between.
+class BeatricePackOption {
+  /// Absolute path to the pack's .toml.
+  final String path;
+
+  /// Human label: the pack's [model] name when readable, else the folder.
+  final String label;
+
+  const BeatricePackOption({required this.path, required this.label});
+}
+
 class BeatriceEnvironmentProbe {
   static const List<String> requiredPackFiles = [
     'phone_extractor.bin',
@@ -68,6 +79,84 @@ class BeatriceEnvironmentProbe {
     if (trimmed.isNotEmpty) return trimmed;
     return managedModelDirectory('beatrice-vst3', enginesRoot: enginesRoot) ??
         '';
+  }
+
+
+  /// Every model pack TOML the app can see, for the pack switcher: the
+  /// managed `beatrice-model-pack` and `beatrice-vst3` folders (the
+  /// paraphernalia pack sits one level down inside the VST3 bundle), plus
+  /// whatever path is currently configured. Sorted by label.
+  static List<BeatricePackOption> discoverPacks(
+    String configured, {
+    Directory? enginesRoot,
+  }) {
+    final found = <String, BeatricePackOption>{};
+    void scan(Directory dir, int depth) {
+      if (!dir.existsSync() || depth > 2) return;
+      List<FileSystemEntity> entries;
+      try {
+        entries = dir.listSync();
+      } catch (_) {
+        return;
+      }
+      for (final entry in entries) {
+        if (entry is File && entry.path.toLowerCase().endsWith('.toml')) {
+          final path = _normalize(entry.path);
+          found.putIfAbsent(path, () => _packOption(path));
+        } else if (entry is Directory) {
+          scan(entry, depth + 1);
+        }
+      }
+    }
+
+    for (final installDir in const ['beatrice-model-pack', 'beatrice-vst3']) {
+      final managed = managedModelDirectory(installDir, enginesRoot: enginesRoot);
+      if (managed != null) scan(Directory(managed), 0);
+    }
+    final trimmed = configured.trim();
+    if (trimmed.isNotEmpty) {
+      final type = FileSystemEntity.typeSync(_normalize(trimmed));
+      if (type == FileSystemEntityType.file) {
+        final path = _normalize(trimmed);
+        found.putIfAbsent(path, () => _packOption(path));
+      } else if (type == FileSystemEntityType.directory) {
+        scan(Directory(_normalize(trimmed)), 0);
+      }
+    }
+    final options = found.values.toList()
+      ..sort((a, b) => a.label.compareTo(b.label));
+    return options;
+  }
+
+  /// Label a pack by its `[model]` name when the header is readable, else by
+  /// its file/folder name.
+  static BeatricePackOption _packOption(String tomlPath) {
+    var label = tomlPath
+        .split(RegExp(r'[/\\/]+'))
+        .where((part) => part.isNotEmpty)
+        .last;
+    try {
+      final raf = File(tomlPath).openSync();
+      try {
+        final length = raf.lengthSync();
+        final head = utf8.decode(
+          raf.readSync(length < 4096 ? length : 4096),
+          allowMalformed: true,
+        );
+        final match = RegExp(
+          r'^name\s*=\s*"([^"]+)"',
+          multiLine: true,
+        ).firstMatch(head);
+        if (match != null && match.group(1)!.trim().isNotEmpty) {
+          label = match.group(1)!.trim();
+        }
+      } finally {
+        raf.closeSync();
+      }
+    } catch (_) {
+      // Keep the file-name fallback.
+    }
+    return BeatricePackOption(path: tomlPath, label: label);
   }
 
   Future<BeatriceEnvironmentResult> check({

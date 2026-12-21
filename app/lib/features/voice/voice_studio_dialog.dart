@@ -1106,6 +1106,18 @@ class _BeatriceSection extends StatelessWidget {
       if (item.index == voice.beatriceVoice) selectedName = item.name;
     }
     final selectedCuration = BeatriceVoiceCatalog.forVoice(selectedName);
+    final matches = voices
+        .where((item) => item.index == voice.beatriceVoice)
+        .toList();
+    final targetVoice = matches.isEmpty ? null : matches.first;
+    // Packs the switcher offers: managed installs plus the configured path.
+    final packs = BeatriceEnvironmentProbe.discoverPacks(
+      voice.beatriceModelPath,
+    );
+    final selectedPack =
+        packs.any((pack) => pack.path == voice.beatriceModelPath.trim())
+            ? voice.beatriceModelPath.trim()
+            : (packs.isNotEmpty ? packs.first.path : voice.beatriceModelPath.trim());
 
     return StudioPanel(
       padding: const EdgeInsets.all(14),
@@ -1135,6 +1147,24 @@ class _BeatriceSection extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
+            const FieldLabel('Model pack'),
+            StudioDropdown<String>(
+              value: selectedPack,
+              items: {
+                for (final pack in packs) pack.path: pack.label,
+              },
+              onChanged: (value) {
+                if (value == null) return;
+                onChanged((v) => v.copyWith(beatriceModelPath: value));
+                onCheck();
+              },
+            ),
+            const SizedBox(height: 4),
+            const HintText(
+              'Switch between every pack installed on this machine; '
+              'the voice list reloads for the chosen pack.',
+            ),
+            const SizedBox(height: 10),
           const FieldLabel('Model pack TOML'),
           TextFormField(
             key: ValueKey(voice.beatriceModelPath),
@@ -1223,10 +1253,22 @@ class _BeatriceSection extends StatelessWidget {
                       },
                     ),
                     if (selectedCuration != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: HintText(selectedCuration.note),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: HintText(selectedCuration.note),
+                    ),
+                    if (targetVoice != null && voice.beatriceSourcePitch > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: HintText(
+                        'Estimated pitch shift: '
+                        '+${(targetVoice.averagePitch - voice.beatriceSourcePitch
+                            + voice.beatricePitchOffset).toStringAsFixed(1)} st '
+                        '(${targetVoice.name} avg '
+                        '${targetVoice.averagePitch.toStringAsFixed(1)} - your pitch '
+                        '${voice.beatriceSourcePitch.toStringAsFixed(1)}.',
                       ),
+                    ),
                   ],
                 ),
               ),
@@ -1261,11 +1303,13 @@ class _BeatriceSection extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           const HintText(
-            'Beatrice shifts your voice to the chosen voice by itself: '
-            'shift = target − your pitch + offset. While a session runs, '
-            'Beatrice measures your pitch from the mic and fills this in '
-            'automatically — the field is only a fallback for silent '
-            'starts.',
+            'You only need to pick a voice — Beatrice computes the '
+            'pitch shift from the target voice and your measured pitch '
+            'by itself (shift = target − your pitch + offset), and your '
+            'pitch is measured from the mic while a session runs. The '
+            'formant, offset and gain controls below are optional '
+            'fine-tuning; their defaults (0) are correct for most '
+            'voices.',
           ),
           const SizedBox(height: 10),
           Row(
