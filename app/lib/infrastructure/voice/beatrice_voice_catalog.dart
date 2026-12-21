@@ -65,13 +65,15 @@ class BeatriceVoiceCatalog {
       ),
     ),
  // beatrice_paraphernalia_jvs (inside the official VST3 zip): 100 voices
- // from the JVS corpus, an all-female Japanese voice library.
+ // from the JVS corpus, a mixed-gender Japanese voice library. The TOML
+ // carries no gender tag, so the label stays neutral; higher
+ // average_pitch means a higher voice.
  _KnownVoice(
  match: 'jvs',
  curation: BeatriceVoiceCuration(
- gender: 'female',
- note: 'JVS corpus voice. Start with formant 0 and adjust the pitch '
- 'offset until it feels right.',
+ gender: 'unknown',
+ note: 'JVS corpus voice (male and female speakers mixed; the pack does not'
+ 'say which. Higher average_pitch means a higher voice.',
  ),
  ),
   ];

@@ -1082,7 +1082,8 @@ class _BeatriceSection extends StatelessWidget {
   static String _voiceLabel(BeatriceVoiceInfo item) {
     final curation = BeatriceVoiceCatalog.forVoice(item.name);
     final parts = <String>[item.name];
-    if (curation?.gender != null) parts.add(curation!.gender);
+    final gender = curation?.gender;
+  if (gender != null && gender != 'unknown') parts.add(gender);
     parts.add('avg ${item.averagePitch.toStringAsFixed(1)}');
     return '${parts.join(' · ')} (ID ${item.index})';
   }
