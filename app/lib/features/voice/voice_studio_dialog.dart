@@ -66,6 +66,10 @@ class _VoiceStudioDialogState extends ConsumerState<VoiceStudioDialog> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _autoFillBeatricePaths();
+      // Load the voice list right away so reopening the dialog shows the
+      // pack and the saved selection without a manual environment check.
+      final voice = ref.read(appSettingsProvider).voice;
+      if (voice.mode == VoiceMode.beatrice) _checkBeatriceEnvironment();
     });
   }
 
