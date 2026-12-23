@@ -104,7 +104,18 @@ void main() {
     expect(beatrice.pythonRequirements, 'beatrice');
     expect(beatrice.canDownload, isTrue);
     expect(beatrice.source.referer, 'https://prj-beatrice.com/');
-    expect(beatrice.settings.single.relativePath, 'beatrice_2.0.0-rc.3.vst3');
+    expect(
+    beatrice.settings
+        .firstWhere((binding) => binding.field.name == 'beatriceVstPath')
+        .relativePath,
+    'beatrice_2.0.0-rc.3.vst3',
+  );
+  expect(
+    beatrice.settings
+        .firstWhere((binding) => binding.field.name == 'beatriceModelPath')
+        .relativePath,
+    'beatrice_paraphernalia_jvs/beatrice_paraphernalia_jvs.toml',
+  );
     expect(beatrice.homepage, isNotEmpty);
 
     final beatricePack = catalog.entries

@@ -475,6 +475,9 @@ class StudioSession {
     var out = frame;
     final voiceResult = await _voice.process(frame);
     out = voiceResult.frame;
+    // Real input-to-output delay for the voice path: capture timestamp to
+    // converted audio handed back. Only meaningful when an engine ran.
+    if (_voice.isProcessing) metrics.recordVoiceFrame(frame.timestamp);
     if (voiceResult.degraded) {
       reportHealth(PipelineHealth.degraded(
         stage: 'voice engine',

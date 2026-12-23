@@ -26,6 +26,14 @@ class PerformanceSample {
   /// FFmpeg "real-time buffer too full" notices seen this run.
   final int cameraOverruns;
 
+  /// Voice conversion latency: age of the newest processed microphone
+  /// frame when the engine handed the converted audio back, plus the
+  /// p50/p95 over the recent window. Null until the first processed
+  /// frame of the session.
+  final double? voiceLatencyMs;
+  final double? voiceLatencyP50Ms;
+  final double? voiceLatencyP95Ms;
+
   const PerformanceSample({
     this.fps,
     this.latencyMs,
@@ -37,6 +45,9 @@ class PerformanceSample {
     this.captureFrameAgeMs,
     this.captureQueueDepth = 0,
     this.cameraOverruns = 0,
+    this.voiceLatencyMs,
+    this.voiceLatencyP50Ms,
+    this.voiceLatencyP95Ms,
   });
 
   static const empty = PerformanceSample();
@@ -54,6 +65,11 @@ class MetricsCollector {
   double? _lastUsedMemoryMb;
   double? _lastTotalMemoryMb;
   int _droppedVideoFrames = 0;
+
+  /// Recent voice-conversion latencies in ms, newest last, capped.
+  final List<double> _voiceLatencies = [];
+  static const int _voiceLatencyWindow = 300;
+  double? _lastVoiceLatencyMs;
   final WindowsSystemMetrics _systemMetrics = WindowsSystemMetrics();
 
   final _samplesController = StreamController<PerformanceSample>.broadcast();
@@ -67,6 +83,8 @@ class MetricsCollector {
     _captureQueueDepth = 0;
     _cameraOverruns = 0;
     _droppedVideoFrames = 0;
+    _voiceLatencies.clear();
+    _lastVoiceLatencyMs = null;
     _cpuPollTimer =
         Timer.periodic(const Duration(seconds: 2), (_) => _pollSystemStats());
     _pollSystemStats(); // fire once immediately rather than waiting 2s
@@ -114,6 +132,20 @@ class MetricsCollector {
     _emit();
   }
 
+  /// Call once per microphone frame after the voice engine returned the
+  /// converted audio, passing the frame's capture timestamp. Measures the
+  /// true input-to-output delay: capture -> engine -> handed back.
+  void recordVoiceFrame(DateTime capturedAt) {
+    final ageMs =
+        DateTime.now().difference(capturedAt).inMicroseconds / 1000.0;
+    _lastVoiceLatencyMs = ageMs;
+    _voiceLatencies.add(ageMs);
+    if (_voiceLatencies.length > _voiceLatencyWindow) {
+      _voiceLatencies.removeRange(0, _voiceLatencies.length - _voiceLatencyWindow);
+    }
+    _emit();
+  }
+
   void _pollSystemStats() {
     final counters = _systemMetrics.sample();
     if (counters != null) {
@@ -138,7 +170,17 @@ class MetricsCollector {
       captureFrameAgeMs: _lastCaptureAgeMs,
       captureQueueDepth: _captureQueueDepth,
       cameraOverruns: _cameraOverruns,
+      voiceLatencyMs: _lastVoiceLatencyMs,
+      voiceLatencyP50Ms: _percentileVoice(0.50),
+      voiceLatencyP95Ms: _percentileVoice(0.95),
     ));
+  }
+
+  double? _percentileVoice(double p) {
+    if (_voiceLatencies.isEmpty) return null;
+    final sorted = List<double>.of(_voiceLatencies)..sort();
+    final index = ((sorted.length - 1) * p).round().clamp(0, sorted.length - 1);
+    return sorted[index];
   }
 
   /// Stops polling without closing the sample stream, so the same

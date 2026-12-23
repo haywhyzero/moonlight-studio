@@ -632,6 +632,13 @@ class _StatusBar extends ConsumerWidget {
                   '${perf.captureFrameAgeMs?.round() ?? 0}ms',
         ),
         stat('Latency', fmt(perf.latencyMs, 'ms')),
+        stat(
+          'Voice delay',
+          perf.voiceLatencyMs == null
+              ? '—'
+              : '${perf.voiceLatencyMs!.toStringAsFixed(0)}ms'
+                  ' (p95 ${perf.voiceLatencyP95Ms?.toStringAsFixed(0) ?? '—'})',
+        ),
         stat('Dropped', '${perf.droppedVideoFrames}'),
         stat('CPU', fmt(perf.cpuPercent, '%')),
         stat(
