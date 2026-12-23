@@ -16,7 +16,7 @@ class CrashReporter {
   static final CrashReporter instance = CrashReporter._();
 
   /// Support mailbox crash reports are sent to.
-  static const String supportEmail = 'support@aerovyx.net';
+  static const String supportEmail = 'moonlight-support@aerovyx.net';
 
   static const String _folderName = 'crash-reports';
 
