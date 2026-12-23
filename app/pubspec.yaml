@@ -1,7 +1,7 @@
 name: moonlight_studio
 description: Real-time AI avatar/voice transformation studio with virtual camera/microphone output.
 publish_to: 'none'
-version: 1.1.10
+version: 1.1.11
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -23,6 +23,8 @@ dependencies:
   connectivity_plus: ^7.3.1
   ffi: ^2.2.0
   win32: ^5.15.0
+  system_tray: ^2.0.3
+  window_manager: ^0.4.3
 
 dev_dependencies:
   flutter_test:
@@ -33,6 +35,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/
+    - assets/branding/tray.ico
     - assets/images/
     - assets/models/
     - assets/models/meanvc2/

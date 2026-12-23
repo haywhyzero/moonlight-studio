@@ -253,6 +253,16 @@ class _GeneralSettings extends ConsumerWidget {
             onChanged: (value) =>
                 update((g) => g.copyWith(showPerformanceStats: value)),
           ),
+          SettingSwitchRow(
+            title: 'Minimize to system tray',
+            subtitle: 'Closing the window hides it to the tray instead of '
+                'quitting, keeping the virtual camera and microphone alive. '
+                'Right-click the tray icon to exit.',
+            value: general.minimizeToTray,
+            onChanged: (value) =>
+                update((g) => g.copyWith(minimizeToTray: value)),
+          ),
+          const Divider(height: 24),
           const Divider(height: 24),
           SettingSwitchRow(
             title: 'Reduce motion',

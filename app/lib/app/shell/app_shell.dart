@@ -10,6 +10,7 @@ import '../branding.dart';
 import '../settings/settings_providers.dart';
 import '../theme/moonlight_theme.dart';
 import '../widgets/studio_ui.dart';
+import 'tray_service.dart';
 
 enum AppSection { studio, voice, models, settings }
 
@@ -27,6 +28,13 @@ class AppShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final section = ref.watch(appSectionProvider);
+
+    // Keep the Windows tray in sync with the setting as it changes.
+    ref.listen<bool>(
+      appSettingsProvider.select((settings) => settings.general.minimizeToTray),
+      (previous, next) =>
+          TrayService.instance.setMinimizeEnabled(next),
+    );
 
     // Update manager: one startup check (if enabled) and a popup notice
     // whenever the controller reports a newer version.

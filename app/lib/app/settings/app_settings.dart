@@ -56,11 +56,15 @@ class GeneralSettings {
   final bool showPerformanceStats;
   final bool reduceMotion;
 
+  /// Closing the window hides it to the system tray instead of exiting.
+  final bool minimizeToTray;
+
   const GeneralSettings({
     this.restoreLastSession = true,
     this.confirmCloudStart = true,
     this.showPerformanceStats = true,
     this.reduceMotion = false,
+    this.minimizeToTray = false,
   });
 
   GeneralSettings copyWith({
@@ -68,12 +72,14 @@ class GeneralSettings {
     bool? confirmCloudStart,
     bool? showPerformanceStats,
     bool? reduceMotion,
+    bool? minimizeToTray,
   }) =>
       GeneralSettings(
         restoreLastSession: restoreLastSession ?? this.restoreLastSession,
         confirmCloudStart: confirmCloudStart ?? this.confirmCloudStart,
         showPerformanceStats: showPerformanceStats ?? this.showPerformanceStats,
         reduceMotion: reduceMotion ?? this.reduceMotion,
+        minimizeToTray: minimizeToTray ?? this.minimizeToTray,
       );
 
   Map<String, dynamic> toJson() => {
@@ -81,6 +87,7 @@ class GeneralSettings {
         'confirmCloudStart': confirmCloudStart,
         'showPerformanceStats': showPerformanceStats,
         'reduceMotion': reduceMotion,
+        'minimizeToTray': minimizeToTray,
       };
 
   factory GeneralSettings.fromJson(Map<String, dynamic> json) =>
@@ -89,6 +96,7 @@ class GeneralSettings {
         confirmCloudStart: _bool(json['confirmCloudStart'], true),
         showPerformanceStats: _bool(json['showPerformanceStats'], true),
         reduceMotion: _bool(json['reduceMotion'], false),
+        minimizeToTray: _bool(json['minimizeToTray'], false),
       );
 }
 
