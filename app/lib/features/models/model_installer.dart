@@ -850,10 +850,32 @@ class ModelInstaller {
       sink = null;
       await _deleteFileQuietly(target);
       if (error is ModelInstallException) rethrow;
-      throw ModelInstallException('Download failed: $error');
+      throw ModelInstallException(_describeDownloadError(error, source));
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// Turns raw transport errors into guidance a non-technical user can act
+  /// on. TLS handshake failures are the common one: they usually mean a
+  /// proxy/antivirus intercepting HTTPS, a dead connection, or an exhausted
+  /// file host — never something wrong with the package itself.
+  static String _describeDownloadError(Object error, ModelSource source) {
+    final host = Uri.tryParse(source.url)?.host ?? source.url;
+    if (error is HandshakeException ||
+        error.toString().contains('HandshakeException') ||
+        error.toString().contains('CERTIFICATE_VERIFY_FAILED')) {
+      return 'The secure connection to $host failed. This is usually a '
+          'proxy, VPN or antivirus that inspects HTTPS traffic, or a '
+          'clock/certificate problem on this machine. Try again on a '
+          'different network, or disable TLS inspection in your security '
+          'software, then retry.';
+    }
+    if (error is SocketException) {
+      return 'Could not reach $host (${error.osError?.message ?? error.message}). '
+          'Check the connection and retry.';
+    }
+    return 'Download failed: $error';
   }
 
   Future<void> _copyAsset(
