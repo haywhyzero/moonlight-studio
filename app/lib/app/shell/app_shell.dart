@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/crash/crash_reporter.dart';
 import '../../features/models/models_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/studio/studio_screen.dart';
@@ -10,6 +11,7 @@ import '../branding.dart';
 import '../settings/settings_providers.dart';
 import '../theme/moonlight_theme.dart';
 import '../widgets/studio_ui.dart';
+import 'global_hotkeys.dart';
 import 'tray_service.dart';
 
 enum AppSection { studio, voice, models, settings }
@@ -40,6 +42,8 @@ class AppShell extends ConsumerWidget {
     // whenever the controller reports a newer version.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(updateControllerProvider.notifier).autoCheckOnce();
+      ref.read(globalHotkeysProvider).register();
+      _offerCrashReport(context, ref);
     });
     ref.listen<UpdateState>(updateControllerProvider, (previous, next) {
       final version = next.latest?.version;
@@ -106,6 +110,56 @@ class AppShell extends ConsumerWidget {
       ),
     );
   }
+  /// Crash auto-recovery: when a previous run left a crash dump behind,
+  /// offer to email it to support or discard it.
+  static Future<void> _offerCrashReport(
+  BuildContext context,
+  WidgetRef ref,
+  ) async {
+  final reporter = CrashReporter.instance;
+  final pending = await reporter.scanForPendingReports();
+  if (pending.isEmpty || !context.mounted) return;
+  final latest = pending.first;
+  final send = await showDialog<bool>(
+  context: context,
+  builder: (dialogContext) => AlertDialog(
+  title: const Text('Moonlight Studio crashed last time'),
+  content: const Text(
+  'The app recovered, but the last session ended unexpectedly. '
+  'Send the crash report to support so it can be fixed?',
+  ),
+  actions: [
+  TextButton(
+  onPressed: () => Navigator.of(dialogContext).pop(false),
+  child: const Text('Discard'),
+  ),
+  FilledButton(
+  onPressed: () => Navigator.of(dialogContext).pop(true),
+  child: const Text('Send report'),
+  ),
+  ],
+  ),
+  );
+  if (send == true) {
+  final ok = await reporter.sendReportByEmail(latest);
+  if (context.mounted) {
+  ScaffoldMessenger.of(context).showSnackBar(
+  SnackBar(
+  content: Text(
+  ok
+  ? 'Crash report handed to your mail client.'
+  : 'Could not open the mail client; the report stays in the '
+  'app data folder.',
+  ),
+  duration: const Duration(seconds: 8),
+  ),
+  );
+  }
+  } else {
+  await reporter.dismissAll();
+  }
+  }
+
 }
 
 class _Sidebar extends ConsumerWidget {

@@ -132,6 +132,7 @@ class _VoiceStudioDialogState extends ConsumerState<VoiceStudioDialog> {
                       onSelect: _selectMode,
                     ),
                     if (voice.mode == VoiceMode.seedVc ||
+  voice.mode == VoiceMode.beatrice ||
                         voice.mode == VoiceMode.meanVc2) ...[
                       const SizedBox(height: 16),
                       _ReferenceSection(
@@ -421,31 +422,49 @@ class _VoiceStudioDialogState extends ConsumerState<VoiceStudioDialog> {
   }
 
   void _saveProfile() {
-    final voice = ref.read(appSettingsProvider).voice;
-    final path = voice.referenceAudioPath;
-    if (path == null || !File(path).existsSync()) {
-      _snack('Choose a reference recording before saving a profile.');
-      return;
-    }
-    final now = DateTime.now();
-    final name = _profileName.text.trim().isEmpty
-        ? path.split(RegExp(r'[\\/]')).last
-        : _profileName.text.trim();
-    final record = VoiceProfileRecord(
-      id: now.microsecondsSinceEpoch.toString(),
-      name: name,
-      referencePath: path,
-      createdAt: now,
-    );
-    ref.read(appSettingsProvider.notifier).update(
-          (s) => s.copyWith(
-            voice: s.voice.copyWith(profileId: record.id),
-            voiceProfiles: [...s.voiceProfiles, record],
-          ),
-        );
-    _profileName.clear();
-    _snack('Saved voice profile "$name".');
-  }
+ final voice = ref.read(appSettingsProvider).voice;
+ final isBeatrice = voice.mode == VoiceMode.beatrice;
+ if (!isBeatrice) {
+ final path = voice.referenceAudioPath;
+ if (path == null || !File(path).existsSync()) {
+ _snack('Choose a reference recording before saving a profile.');
+ return;
+ }
+ }
+ final now = DateTime.now();
+ final name = _profileName.text.trim().isEmpty
+ ? (isBeatrice
+ ? 'Beatrice voice ${voice.beatriceVoice}'
+          : voice.referenceAudioPath!.split(RegExp(r'[\\/]')).last)
+ : _profileName.text.trim();
+ final record = isBeatrice
+ ? VoiceProfileRecord(
+ id: now.microsecondsSinceEpoch.toString(),
+ name: name,
+ referencePath: '',
+ createdAt: now,
+ engine: 'beatrice',
+ beatriceModelPath: voice.beatriceModelPath,
+ beatriceVoice: voice.beatriceVoice,
+ beatriceFormantShift: voice.beatriceFormantShift,
+ beatricePitchOffset: voice.beatricePitchOffset,
+ beatriceOutputGainDb: voice.beatriceOutputGainDb,
+ )
+ : VoiceProfileRecord(
+ id: now.microsecondsSinceEpoch.toString(),
+ name: name,
+ referencePath: voice.referenceAudioPath!,
+ createdAt: now,
+ );
+ ref.read(appSettingsProvider.notifier).update(
+ (s) => s.copyWith(
+ voice: s.voice.copyWith(profileId: record.id),
+ voiceProfiles: [...s.voiceProfiles, record],
+ ),
+ );
+ _profileName.clear();
+ _snack('Saved voice profile "$name".');
+}
 
   void _useProfile(VoiceProfileRecord profile) {
     if (!File(profile.referencePath).existsSync()) {

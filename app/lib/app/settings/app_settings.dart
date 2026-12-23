@@ -507,21 +507,38 @@ class VoiceSettings {
       );
 }
 
-/// A saved pointer to a local reference recording.
+/// A saved pointer to a local reference recording, or a saved Beatrice
+/// tuning preset.
 ///
 /// The recording itself is never copied or uploaded; only its path is
-/// persisted so the user can reuse it from their own disk.
+/// persisted so the user can reuse it from their own disk. Beatrice profiles
+/// store the engine tuning (voice, formant, offset, gain, pack) instead.
 class VoiceProfileRecord {
   final String id;
   final String name;
   final String referencePath;
   final DateTime createdAt;
 
+  /// Which engine this profile configures: 'reference' (Seed-VC/MeanVC2
+  /// recordings) or 'beatrice'.
+  final String engine;
+  final String? beatriceModelPath;
+  final int? beatriceVoice;
+  final double? beatriceFormantShift;
+  final double? beatricePitchOffset;
+  final double? beatriceOutputGainDb;
+
   const VoiceProfileRecord({
     required this.id,
     required this.name,
     required this.referencePath,
     required this.createdAt,
+    this.engine = 'reference',
+    this.beatriceModelPath,
+    this.beatriceVoice,
+    this.beatriceFormantShift,
+    this.beatricePitchOffset,
+    this.beatriceOutputGainDb,
   });
 
   Map<String, dynamic> toJson() => {
@@ -529,6 +546,15 @@ class VoiceProfileRecord {
         'name': name,
         'referencePath': referencePath,
         'createdAt': createdAt.toIso8601String(),
+        'engine': engine,
+        if (beatriceModelPath != null) 'beatriceModelPath': beatriceModelPath,
+        if (beatriceVoice != null) 'beatriceVoice': beatriceVoice,
+        if (beatriceFormantShift != null)
+          'beatriceFormantShift': beatriceFormantShift,
+        if (beatricePitchOffset != null)
+          'beatricePitchOffset': beatricePitchOffset,
+        if (beatriceOutputGainDb != null)
+          'beatriceOutputGainDb': beatriceOutputGainDb,
       };
 
   factory VoiceProfileRecord.fromJson(Map<String, dynamic> json) =>
@@ -538,6 +564,13 @@ class VoiceProfileRecord {
         referencePath: _string(json['referencePath']) ?? '',
         createdAt: DateTime.tryParse(_string(json['createdAt']) ?? '') ??
             DateTime.fromMillisecondsSinceEpoch(0),
+        engine: _string(json['engine']) ?? 'reference',
+        beatriceModelPath: _string(json['beatriceModelPath']),
+        beatriceVoice: (json['beatriceVoice'] as num?)?.toInt(),
+        beatriceFormantShift: (json['beatriceFormantShift'] as num?)?.toDouble(),
+        beatricePitchOffset: (json['beatricePitchOffset'] as num?)?.toDouble(),
+        beatriceOutputGainDb:
+            (json['beatriceOutputGainDb'] as num?)?.toDouble(),
       );
 }
 
