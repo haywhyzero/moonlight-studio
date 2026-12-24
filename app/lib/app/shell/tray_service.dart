@@ -33,8 +33,6 @@ class TrayService {
     _initialized = true;
     try {
       await windowManager.ensureInitialized();
-      // Intercept the close button so we can hide instead of quitting.
-      await windowManager.setPreventClose(true);
       windowManager.addListener(_CloseListener(this));
       await _applyTray();
     } catch (error) {
@@ -54,6 +52,18 @@ class TrayService {
   }
 
   Future<void> _applyTray() async {
+    // Prevent-close must track the tray setting: while it is off, a
+    // pending intercept would make close() re-fire onWindowClose in a
+    // loop and the window hangs instead of exiting.
+    await windowManager.setPreventClose(_minimizeEnabled);
+    if (!_minimizeEnabled) {
+      // Toggling the setting off while hidden to tray would destroy the icon
+      // with no way back; bring the window forward instead.
+      final visible = await windowManager.isVisible();
+      if (!visible) {
+        await _showWindow();
+      }
+    }
     if (_minimizeEnabled && !_trayActive) {
       await _createTray();
     } else if (!_minimizeEnabled && _trayActive) {
