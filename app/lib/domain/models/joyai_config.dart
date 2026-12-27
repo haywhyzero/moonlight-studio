@@ -25,6 +25,7 @@ class JoyAiConfig {
   final bool promptEnhancement;
   final int maxInFlightFrames;
   final bool mockMode;
+  final bool useH264;
 
   const JoyAiConfig({
     this.serverUrl = '',
@@ -42,6 +43,7 @@ class JoyAiConfig {
     this.promptEnhancement = false,
     this.maxInFlightFrames = 40,
     this.mockMode = false,
+    this.useH264 = true,
   });
 
   bool get isConfigured => serverUrl.trim().isNotEmpty;
@@ -87,6 +89,7 @@ class JoyAiConfig {
         promptEnhancement: _bool(values['promptEnhancement'], false),
         maxInFlightFrames: _int(values['maxInFlightFrames'], 40),
         mockMode: _bool(values['mockMode'], false),
+      useH264: _bool(values['useH264'], true),
       );
 
   Map<String, dynamic> toEngineSettings() => {
@@ -105,6 +108,7 @@ class JoyAiConfig {
         'promptEnhancement': promptEnhancement,
         'maxInFlightFrames': maxInFlightFrames,
         'mockMode': mockMode,
+      'useH264': useH264,
       };
 
   /// A normalized base URI, or null when no endpoint is configured.

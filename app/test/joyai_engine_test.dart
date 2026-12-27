@@ -201,6 +201,22 @@ void main() {
       expect(started['mock'], isTrue);
       expect(started['ref_image'], isTrue);
       expect(started['output_codec'], 'mjpeg');
+
+    transport.sendJson({
+      'type': 'start',
+      'session_id': 'mock2',
+      'width': 840,
+      'height': 480,
+      'input_codec': 'h264',
+      'output_codec': 'h264',
+    });
+    await _waitUntil(
+      () => seen.where((m) => m['type'] == 'started').length >= 2,
+    );
+    final started2 =
+      seen.lastWhere((m) => m['type'] == 'started');
+    expect(started2['input_codec'], 'h264');
+    expect(started2['output_codec'], 'h264');
       expect(seen.any((m) => m['type'] == 'output_frame'), isFalse);
 
       await transport.close();

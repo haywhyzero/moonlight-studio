@@ -17,6 +17,7 @@ import '../../../domain/models/motion_data.dart';
 import '../../../domain/models/video_frame.dart';
 import '../../../infrastructure/joyai/joyai_frame_codec.dart';
 import '../../../infrastructure/joyai/joyai_frame_processor.dart';
+import '../../../infrastructure/joyai/joyai_h264_codec.dart';
 import '../../../infrastructure/joyai/joyai_transport.dart';
 
 /// JoyAI-Video-Edit 1.1 as a cloud transformation engine.
@@ -75,6 +76,23 @@ class JoyAiAvatarEngine implements AvatarEngine {
   int _chunkDoneCount = 0;
   int _binaryWithoutMeta = 0;
   final Set<String> _loggedSessionMismatch = <String>{};
+
+  /// Codecs negotiated in `started` (what the server actually echoes
+  /// back); they drive the encode/decode paths below.
+  String _inputCodec = 'mjpeg';
+  String _outputCodec = 'mjpeg';
+  int _sessionWidth = 0;
+  int _sessionHeight = 0;
+  JoyAiH264Encoder? _h264Encoder;
+  JoyAiH264Decoder? _h264Decoder;
+  bool _h264WaitKey = false;
+  Future<void> _h264DecodeChain = Future<void>.value();
+
+  /// Adaptive output quality (server maps the value to its CRF).
+  int _qualityCeiling = 0;
+  int _qualityValue = 0;
+  DateTime? _qualityChangedAt;
+  int _lastSeenServerDropped = 0;
 
   /// Throttled drop-reason logging (<=1 line/sec).
   DateTime? _lastDropLogAt;
@@ -430,6 +448,14 @@ class JoyAiAvatarEngine implements AvatarEngine {
         _serverDropped =
             (message['dropped_total'] as num?)?.toInt() ?? (_serverDropped + 1);
         _log('flow_drop dropped_total=$_serverDropped');
+        if (_h264Decoder != null) {
+          // The server resets its encoder after a drop: the next
+          // frame is a keyframe; pre-keyframe packets are discarded
+          // silently (they are not app-side decode errors).
+          _h264WaitKey = true;
+          final decoder = _h264Decoder!;
+          _h264DecodeChain = _h264DecodeChain.then((_) => decoder.reset());
+        }
         _publish(JoyAiState.processing, 'Cloud is dropping frames to keep up.');
       case 'pong':
         final t = message['t'];
@@ -437,6 +463,7 @@ class JoyAiAvatarEngine implements AvatarEngine {
           final rtt = DateTime.now().millisecondsSinceEpoch - t.toInt();
           _status = _status.copyWith(roundTripMs: rtt.clamp(0, 120000));
           _statusController.add(_status);
+        _adaptQuality(rtt.clamp(0, 120000));
         }
       case 'session_timeout':
         _log('session_timeout message=${message['message']} '
@@ -474,11 +501,12 @@ class JoyAiAvatarEngine implements AvatarEngine {
     final transport = _transport;
     if (processor == null || transport == null) return;
     _startSent = true;
+    final codec = _requestedCodec();
     final payload = processor.startPayload(
       prompt: _prompt,
       referenceImageDataUrl: _referenceDataUrl,
-      inputCodec: 'mjpeg',
-      outputCodec: 'mjpeg',
+      inputCodec: codec,
+      outputCodec: codec,
     );
     _log('start -> ${payload['width']}x${payload['height']} '
         '@${payload['fps']}fps detection=${payload['detection_mode']} '
@@ -502,6 +530,15 @@ class JoyAiAvatarEngine implements AvatarEngine {
         'detection=${message['detection_mode'] ?? _config?.detectionMode} '
         'input=${message['input_codec']} output=${message['output_codec']} '
         'fpc=${message['frames_per_next_chunk']} mock=$mock');
+    _sessionWidth = width ?? _config?.width ?? 0;
+    _sessionHeight = height ?? _config?.height ?? 0;
+    _inputCodec = message['input_codec']?.toString() ?? 'mjpeg';
+    _outputCodec = message['output_codec']?.toString() ?? 'mjpeg';
+    _qualityCeiling = _config?.outputQuality ?? 50;
+    _qualityValue = _qualityCeiling;
+    _qualityChangedAt = DateTime.now();
+    _lastSeenServerDropped = _serverDropped;
+    if (!mock) unawaited(_setupH264());
     _status = _status.copyWith(
       sessionWidth: width,
       sessionHeight: height,
@@ -530,6 +567,37 @@ class JoyAiAvatarEngine implements AvatarEngine {
       return;
     }
     _pendingOutputMeta = null;
+    if (_outputCodec == 'h264') {
+      final decoder = _h264Decoder;
+      if (decoder == null) {
+        // Negotiated h264 but the local pipeline failed to start.
+        _serverDropped++;
+        return;
+      }
+      final key = meta['key'] == true;
+      if (_h264WaitKey && !key) return; // Pre-keyframe: discard.
+      if (_h264WaitKey) {
+        _h264WaitKey = false;
+        _log('h264 downlink resynced on keyframe');
+      }
+      final generation = _generation;
+      // P-frames depend on all prior packets: never drop while
+      // decoding, feed every packet in order through one chain.
+      _h264DecodeChain = _h264DecodeChain.then((_) async {
+        if (_disposed || _stopping || generation != _generation) {
+          return;
+        }
+        try {
+          final frame = await decoder.decodePacket(bytes);
+          if (frame == null) return;
+          _renderOutput(frame, meta);
+        } catch (error) {
+          SessionLog.write('joyai', 'h264 decode failed: $error');
+          _serverDropped++;
+        }
+      });
+      return;
+    }
     if (_decodeInFlight) {
       _serverDropped++;
       return;
@@ -542,26 +610,7 @@ class JoyAiAvatarEngine implements AvatarEngine {
         timestamp: DateTime.now(),
       );
       if (_disposed || _stopping || generation != _generation) return;
-      _lastOutput = frame;
-      _gateMessage = null;
-      _receivedFrames++;
-      final capture = meta['t_capture_ms'];
-      final latency = capture is num
-          ? DateTime.now().millisecondsSinceEpoch - capture.toInt()
-          : null;
-      _status = _status.copyWith(
-        lastOutputAt: DateTime.now(),
-        latencyMs: latency?.clamp(0, 120000),
-      );
-      _publish(
-        _mock ? JoyAiState.mock : JoyAiState.processing,
-        _mock
-            ? 'Mock mode: preview is local; no cloud frames were produced.'
-            : 'Cloud frames are flowing.',
-      );
-      if (_receivedFrames % 4 == 0) {
-        _processor?.sendAck(_receivedFrames);
-      }
+        _renderOutput(frame, meta);
     } catch (error) {
       SessionLog.write('joyai', 'output decode failed: $error');
       _serverDropped++;
@@ -677,15 +726,38 @@ class JoyAiAvatarEngine implements AvatarEngine {
     _encodeInFlight = true;
     try {
       final encT0 = DateTime.now();
-      final jpeg = await JoyAiFrameCodec.encodeJpeg(
-        sourceFrame,
-        targetWidth: config.width,
-        targetHeight: config.height,
-        quality: 50,
-      );
+      final encoder = _inputCodec == 'h264' ? _h264Encoder : null;
+      final Uint8List payload;
+      if (encoder != null) {
+        final bgra = await JoyAiH264Codec.prepareFrame(
+          sourceFrame,
+          targetWidth: _sessionWidth,
+          targetHeight: _sessionHeight,
+        );
+        final au = await encoder.encodeFrame(bgra);
+        if (au == null) {
+          SessionLog.write(
+            'joyai',
+            'h264 uplink encode returned no access unit',
+          );
+          return fallback;
+        }
+        payload = au;
+      } else {
+        payload = await JoyAiFrameCodec.encodeJpeg(
+          sourceFrame,
+          targetWidth: config.width,
+          targetHeight: config.height,
+          quality: 50,
+        );
+      }
       final encMs = DateTime.now().difference(encT0).inMilliseconds;
-      if (encMs >= 100) {
-        SessionLog.write('joyai', 'encode_ms=$encMs frame=${sourceFrame.width}x${sourceFrame.height}');
+      if (encoder != null ? encMs > 15 : encMs >= 100) {
+        SessionLog.write(
+          'joyai',
+          'encode_ms=$encMs codec=$_inputCodec '
+          'frame=${sourceFrame.width}x${sourceFrame.height}',
+        );
       }
       if (_stopping || _disposed) return fallback;
       // Encode may have taken >150 ms on a slow uplink/CPU: drop stale.
@@ -697,7 +769,7 @@ class JoyAiAvatarEngine implements AvatarEngine {
         return fallback;
       }
       processor.submit(
-        jpeg,
+        payload,
         captureMs: sourceFrame.timestamp.millisecondsSinceEpoch,
       );
     } catch (error) {
@@ -706,6 +778,129 @@ class JoyAiAvatarEngine implements AvatarEngine {
       _encodeInFlight = false;
     }
     return _lastOutput ?? sourceFrame;
+  }
+
+  /// Codec to request in `start`. H.264 when enabled and this machine
+  /// has FFmpeg; the server may still downgrade, so the session is
+  /// always driven by the codecs echoed in `started`.
+  String _requestedCodec() {
+    final config = _config;
+    if (config != null && !config.useH264) return 'mjpeg';
+    return JoyAiH264Codec.isSupported ? 'h264' : 'mjpeg';
+  }
+
+  /// Spawns the per-session H.264 encoder/decoder for the negotiated
+  /// codecs. A local failure falls back to MJPEG (the server re-sniffs
+  /// the uplink from the first binary frame).
+  Future<void> _setupH264() async {
+    final generation = _generation;
+    await _teardownH264();
+    if (_disposed || _stopping || generation != _generation) return;
+    if (_inputCodec == 'h264') {
+      try {
+        final encoder = JoyAiH264Encoder(
+          width: _sessionWidth,
+          height: _sessionHeight,
+          fps: _config?.fps ?? 15,
+        );
+        await encoder.start();
+        _h264Encoder = encoder;
+        _log('h264 uplink encoder ready $_sessionWidth x $_sessionHeight '
+          '@${_config?.fps ?? 15}fps');
+      } catch (error) {
+        _h264Encoder = null;
+        _inputCodec = 'mjpeg';
+        _log('h264 uplink unavailable, falling back to mjpeg: $error');
+      }
+    }
+    if (_outputCodec == 'h264') {
+      try {
+        final decoder = JoyAiH264Decoder(
+          width: _sessionWidth,
+          height: _sessionHeight,
+        );
+        await decoder.start();
+        _h264Decoder = decoder;
+        _h264WaitKey = true;
+        _log('h264 downlink decoder ready, waiting for keyframe');
+      } catch (error) {
+        _h264Decoder = null;
+        _outputCodec = 'mjpeg';
+        _log('h264 downlink unavailable, falling back to mjpeg: $error');
+      }
+    }
+  }
+
+  Future<void> _teardownH264() async {
+    final encoder = _h264Encoder;
+    final decoder = _h264Decoder;
+    _h264Encoder = null;
+    _h264Decoder = null;
+    _h264WaitKey = true;
+    // Codec fields stay: every `started` re-reads them and the branches
+    // below no-op while the codec objects are null.
+    await encoder?.close();
+    await decoder?.close();
+  }
+
+  /// Applies one decoded frame to the session state; shared by the
+  /// JPEG and H.264 downlink paths.
+  void _renderOutput(VideoFrame frame, Map<String, dynamic> meta) {
+    _lastOutput = frame;
+    _gateMessage = null;
+    _receivedFrames++;
+    final capture = meta['t_capture_ms'];
+    final latency = capture is num
+        ? DateTime.now().millisecondsSinceEpoch - capture.toInt()
+        : null;
+    _status = _status.copyWith(
+      lastOutputAt: DateTime.now(),
+      latencyMs: latency?.clamp(0, 120000),
+    );
+    _publish(
+      _mock ? JoyAiState.mock : JoyAiState.processing,
+      _mock
+          ? 'Mock mode: preview is local; no cloud frames were produced.'
+          : 'Cloud frames are flowing.',
+    );
+    if (_receivedFrames % 4 == 0) {
+      _processor?.sendAck(_receivedFrames);
+    }
+  }
+
+  /// Adaptive output quality: step down 10 points (floor 20) when RTT
+  /// is high or server-side drops climb; recover toward the user's
+  /// configured ceiling after 12 s of stability.
+  void _adaptQuality(int rttMs) {
+    final transport = _transport;
+    final processor = _processor;
+    if (transport == null || processor == null || _mock) return;
+    if (_qualityCeiling <= 0) return;
+    final now = DateTime.now();
+    final changedAt = _qualityChangedAt ?? now;
+    final droppedIncrease = _serverDropped > _lastSeenServerDropped;
+    _lastSeenServerDropped = _serverDropped;
+    final settled = now.difference(changedAt);
+    var target = _qualityValue.clamp(20, _qualityCeiling);
+    if ((rttMs > 250 || droppedIncrease) &&
+        settled > const Duration(seconds: 2)) {
+      target = (target - 10).clamp(20, _qualityCeiling);
+    } else if (rttMs <= 150 &&
+        !droppedIncrease &&
+        target < _qualityCeiling &&
+        settled > const Duration(seconds: 12)) {
+      target = (target + 10).clamp(20, _qualityCeiling);
+    }
+    if (target == _qualityValue) return;
+    _qualityValue = target;
+    _qualityChangedAt = now;
+    transport.sendJson({
+      'type': 'set_output_quality',
+      'session_id': processor.sessionId,
+      'value': target,
+    });
+    _log('set_output_quality $target (rtt=${rttMs}ms, '
+      'ceiling=$_qualityCeiling)');
   }
 
   String? get _referenceDataUrl {
@@ -766,6 +961,7 @@ class JoyAiAvatarEngine implements AvatarEngine {
     try {
       await transport?.close();
     } catch (_) {}
+    await _teardownH264();
     _processor?.reset();
     _processor = null;
     final completer = _startCompleter;
