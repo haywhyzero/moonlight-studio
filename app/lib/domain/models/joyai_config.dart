@@ -26,6 +26,8 @@ class JoyAiConfig {
   final int maxInFlightFrames;
   final bool mockMode;
   final bool useH264;
+  /// Instant Mirror (StreamDiffusionV2) instead of JoyAI; same protocol.
+  final bool useMirror;
 
   const JoyAiConfig({
     this.serverUrl = '',
@@ -44,6 +46,7 @@ class JoyAiConfig {
     this.maxInFlightFrames = 40,
     this.mockMode = false,
     this.useH264 = true,
+    this.useMirror = false,
   });
 
   bool get isConfigured => serverUrl.trim().isNotEmpty;
@@ -68,6 +71,7 @@ class JoyAiConfig {
         promptEnhancement: settings.promptEnhancement,
         maxInFlightFrames: settings.maxInFlightFrames,
         mockMode: settings.mockMode,
+        useMirror: settings.useMirror,
       );
 
   factory JoyAiConfig.fromEngineSettings(Map<String, dynamic> values) =>
@@ -90,6 +94,7 @@ class JoyAiConfig {
         maxInFlightFrames: _int(values['maxInFlightFrames'], 40),
         mockMode: _bool(values['mockMode'], false),
       useH264: _bool(values['useH264'], true),
+      useMirror: _bool(values['useMirror'], false),
       );
 
   Map<String, dynamic> toEngineSettings() => {
@@ -109,6 +114,7 @@ class JoyAiConfig {
         'maxInFlightFrames': maxInFlightFrames,
         'mockMode': mockMode,
       'useH264': useH264,
+      'useMirror': useMirror,
       };
 
   /// A normalized base URI, or null when no endpoint is configured.
@@ -241,6 +247,7 @@ class JoyAiConfig {
     bool? promptEnhancement,
     int? maxInFlightFrames,
     bool? mockMode,
+    bool? useMirror,
   }) =>
       JoyAiConfig(
         serverUrl: serverUrl ?? this.serverUrl,
@@ -258,6 +265,7 @@ class JoyAiConfig {
         promptEnhancement: promptEnhancement ?? this.promptEnhancement,
         maxInFlightFrames: maxInFlightFrames ?? this.maxInFlightFrames,
         mockMode: mockMode ?? this.mockMode,
+        useMirror: useMirror ?? this.useMirror,
       );
 }
 

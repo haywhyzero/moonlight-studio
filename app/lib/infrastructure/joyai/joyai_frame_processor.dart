@@ -189,8 +189,8 @@ class JoyAiFrameProcessor {
       'prompt': prompt,
       'width': config.width,
       'height': config.height,
-      'use_pe': config.promptEnhancement,
-      'detection_mode': config.detectionMode,
+      'use_pe': config.useMirror ? false : config.promptEnhancement,
+      'detection_mode': config.useMirror ? 'off' : config.detectionMode,
       'seed': 42,
       'kv_reset_frames': 0,
       'output_quality': config.outputQuality,
@@ -200,7 +200,10 @@ class JoyAiFrameProcessor {
       'freeze_kv_on_static': false,
       'profile_timings': false,
     };
-    if (referenceImageDataUrl != null && referenceImageDataUrl.isNotEmpty) {
+    // The mirror ignores ref_image; never send identity conditioning.
+    if (!config.useMirror &&
+        referenceImageDataUrl != null &&
+        referenceImageDataUrl.isNotEmpty) {
       payload['ref_image'] = referenceImageDataUrl;
     }
     return payload;

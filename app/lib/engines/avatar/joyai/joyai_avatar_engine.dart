@@ -81,6 +81,8 @@ class JoyAiAvatarEngine implements AvatarEngine {
   /// back); they drive the encode/decode paths below.
   String _inputCodec = 'mjpeg';
   String _outputCodec = 'mjpeg';
+  /// True when the server reports the Instant Mirror engine (started).
+  bool _mirror = false;
   int _sessionWidth = 0;
   int _sessionHeight = 0;
   JoyAiH264Encoder? _h264Encoder;
@@ -134,6 +136,7 @@ class JoyAiAvatarEngine implements AvatarEngine {
     _config = JoyAiConfig.fromEngineSettings(config.values);
     _prompt = config.getOr<String>('prompt', '');
     _mock = _config!.mockMode;
+    _mirror = _config!.useMirror;
     _referenceBytes = null;
     _referenceMime = 'image/png';
     _lastOutput = null;
@@ -416,12 +419,16 @@ class JoyAiAvatarEngine implements AvatarEngine {
         _gateMessage = null;
         _publish(JoyAiState.processing, 'Cloud accepted the stream.');
       case 'waiting_face':
+        // The mirror has no face gate and no prompt enhancement.
+        if (_mirror) return;
         final reason = message['reason']?.toString() ?? 'no_face';
         _log('gate waiting_face reason=$reason '
             'sent=${_processor?.sentFrames ?? 0} received=$_receivedFrames');
         _gateMessage = _gateHint(reason);
         _publish(JoyAiState.processing, _gateMessage!);
       case 'no_person':
+        // The mirror has no face gate and no prompt enhancement.
+        if (_mirror) return;
         final reason = message['reason']?.toString() ?? 'no_person';
         _log(
             'gate no_person reason=$reason sent=${_processor?.sentFrames ?? 0} '
@@ -429,6 +436,8 @@ class JoyAiAvatarEngine implements AvatarEngine {
         _gateMessage = _gateHint(reason);
         _publish(JoyAiState.processing, _gateMessage!);
       case 'pe_running':
+        // The mirror has no face gate and no prompt enhancement.
+        if (_mirror) return;
         _publish(
           JoyAiState.processing,
           'Enhancing the prompt on the server…',
@@ -502,15 +511,18 @@ class JoyAiAvatarEngine implements AvatarEngine {
     if (processor == null || transport == null) return;
     _startSent = true;
     final codec = _requestedCodec();
+    final useMirror = _config?.useMirror ?? false;
     final payload = processor.startPayload(
       prompt: _prompt,
-      referenceImageDataUrl: _referenceDataUrl,
+      // The mirror ignores ref_image; the prompt is the style control.
+      referenceImageDataUrl: useMirror ? null : _referenceDataUrl,
       inputCodec: codec,
       outputCodec: codec,
     );
     _log('start -> ${payload['width']}x${payload['height']} '
         '@${payload['fps']}fps detection=${payload['detection_mode']} '
-        'ref=${_referenceBytes != null ? '${_referenceBytes!.length}B' : 'none'} '
+        'engine=${useMirror ? 'streamdiffusionv2' : 'joyai'} '
+        'ref=${_referenceBytes != null && !useMirror ? '${_referenceBytes!.length}B' : 'none'} '
         'prompt="$_prompt"');
     transport.sendJson(payload);
     _publish(
@@ -526,10 +538,13 @@ class JoyAiAvatarEngine implements AvatarEngine {
     final width = (message['width'] as num?)?.toInt();
     final height = (message['height'] as num?)?.toInt();
     final mock = message['mock'] == true || _mock;
+    // The mirror announces itself here; same transport and protocol.
+    _mirror = message['mirror'] == true ||
+    message['engine'] == 'streamdiffusionv2';
     _log('started ${width ?? _config?.width}x${height ?? _config?.height} '
         'detection=${message['detection_mode'] ?? _config?.detectionMode} '
         'input=${message['input_codec']} output=${message['output_codec']} '
-        'fpc=${message['frames_per_next_chunk']} mock=$mock');
+        'fpc=${message['frames_per_next_chunk']} mirror=$_mirror mock=$mock');
     _sessionWidth = width ?? _config?.width ?? 0;
     _sessionHeight = height ?? _config?.height ?? 0;
     _inputCodec = message['input_codec']?.toString() ?? 'mjpeg';
@@ -547,8 +562,12 @@ class JoyAiAvatarEngine implements AvatarEngine {
       mock ? JoyAiState.mock : JoyAiState.processing,
       mock
           ? 'Mock session started. No frames are sent and no inference runs.'
+          : _mirror
+          ? 'Instant Mirror session started: '
+           '${width ?? _config!.width}×${height ?? _config!.height} '
+           '@ ${_config!.fps} fps in, ~15-18 fps out.'
           : 'Cloud session started: ${width ?? _config!.width}×'
-              '${height ?? _config!.height} @ ${_config!.fps} fps.',
+            '${height ?? _config!.height} @ ${_config!.fps} fps.',
     );
     final completer = _startCompleter;
     if (completer != null && !completer.isCompleted) completer.complete();

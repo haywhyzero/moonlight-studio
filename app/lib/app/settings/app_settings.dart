@@ -214,6 +214,11 @@ class CloudSettings {
   final bool mockMode;
   final String prompt;
 
+  /// True selects the Instant Mirror (StreamDiffusionV2) engine instead
+  /// of JoyAI. Same WS endpoint and protocol; the server runs one engine
+  /// at a time. See docs/mirror-integration.md.
+  final bool useMirror;
+
   const CloudSettings({
     this.serverUrl = '',
     this.wsPath = '/ws',
@@ -231,6 +236,7 @@ class CloudSettings {
     this.maxInFlightFrames = 40,
     this.mockMode = false,
     this.prompt = '',
+    this.useMirror = false,
   });
 
   bool get isConfigured => resolvedServerUrl.trim().isNotEmpty;
@@ -264,6 +270,7 @@ class CloudSettings {
     int? maxInFlightFrames,
     bool? mockMode,
     String? prompt,
+    bool? useMirror,
   }) =>
       CloudSettings(
         serverUrl: serverUrl ?? this.serverUrl,
@@ -284,6 +291,7 @@ class CloudSettings {
         maxInFlightFrames: maxInFlightFrames ?? this.maxInFlightFrames,
         mockMode: mockMode ?? this.mockMode,
         prompt: prompt ?? this.prompt,
+        useMirror: useMirror ?? this.useMirror,
       );
 
   /// The token is intentionally absent. See the class comment.
@@ -303,6 +311,7 @@ class CloudSettings {
         'maxInFlightFrames': maxInFlightFrames,
         'mockMode': mockMode,
         'prompt': prompt,
+        'useMirror': useMirror,
       };
 
   factory CloudSettings.fromJson(Map<String, dynamic> json) => CloudSettings(
@@ -322,6 +331,7 @@ class CloudSettings {
         maxInFlightFrames: _int(json['maxInFlightFrames'], 40),
         mockMode: _bool(json['mockMode'], false),
         prompt: _string(json['prompt']) ?? '',
+        useMirror: _bool(json['useMirror'], false),
       );
 }
 

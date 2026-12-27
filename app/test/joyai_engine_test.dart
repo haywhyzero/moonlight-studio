@@ -171,6 +171,30 @@ void main() {
       expect(payload['output_codec'], 'mjpeg');
       expect(payload['ref_image'], 'data:image/png;base64,AAAA');
     });
+
+    test('mirror config drops ref_image, detection, and prompt enhancement',
+        () {
+      final processor = JoyAiFrameProcessor(
+        transport: FakeTransport(),
+        config: const JoyAiConfig(
+          serverUrl: 'https://example.test',
+          detectionMode: 'near',
+          promptEnhancement: true,
+          useMirror: true,
+        ),
+      )..beginSession('abc');
+
+      final payload = processor.startPayload(
+        prompt: 'oil painting style',
+        referenceImageDataUrl: 'data:image/png;base64,AAAA',
+        inputCodec: 'mjpeg',
+        outputCodec: 'mjpeg',
+      );
+
+      expect(payload['detection_mode'], 'off');
+      expect(payload['use_pe'], isFalse);
+      expect(payload.containsKey('ref_image'), isFalse);
+    });
   });
 
   group('MockJoyAiTransport', () {
@@ -283,6 +307,65 @@ void main() {
       final source = _frame();
       final output = await engine.process(source, _noMotion, null);
       expect(identical(output, source), isTrue);
+      await engine.dispose();
+    });
+
+    test('mirror handshake: started.mirror wins resolution, gates stay quiet',
+        () async {
+      final transport = FakeTransport();
+      final engine = JoyAiAvatarEngine(transportFactory: () => transport);
+      await engine.initialize(
+        const EngineConfig({
+          'serverUrl': 'wss://example.test/ws',
+          'prompt': 'oil painting',
+          'useMirror': true,
+          'useH264': false,
+          'maxInFlightFrames': 12,
+        }),
+      );
+
+      final done = engine.start();
+      // The engine subscribes a tick after start(); retry session_granted
+      // (without session_id, which skips the echo check) until it lands.
+      for (var attempt = 0;
+          transport.jsonMessages.isEmpty && attempt < 40;
+          attempt++) {
+        transport.emitText({'type': 'session_granted'});
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(transport.jsonMessages, isNotEmpty);
+      final start = transport.jsonMessages.last;
+      expect(start['type'], 'start');
+      expect(start['detection_mode'], 'off');
+      expect(start['use_pe'], isFalse);
+      expect(start.containsKey('ref_image'), isFalse);
+      final sessionId = start['session_id'];
+
+      transport.emitText({
+        'type': 'started',
+        'session_id': sessionId,
+        'mirror': true,
+        'engine': 'streamdiffusionv2',
+        'width': 832,
+        'height': 480,
+        'detection_mode': 'off',
+        'input_codec': 'mjpeg',
+        'output_codec': 'mjpeg',
+        'frames_per_next_chunk': 4,
+      });
+      await done;
+
+      expect(engine.status.sessionWidth, 832);
+      expect(engine.status.sessionHeight, 480);
+      expect(engine.status.message, contains('Instant Mirror'));
+
+      // JoyAI-only gate/PE hints must not surface on a mirror session.
+      transport.emitText({'type': 'waiting_face', 'session_id': sessionId});
+      transport.emitText({'type': 'pe_running', 'session_id': sessionId});
+      await pumpEventQueue();
+      expect(engine.status.message, isNot(contains('face')));
+      expect(engine.status.message, isNot(contains('Enhancing')));
+
       await engine.dispose();
     });
   });

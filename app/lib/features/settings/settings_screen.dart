@@ -1195,6 +1195,27 @@ class _CloudSettingsPanelState extends ConsumerState<_CloudSettingsPanel> {
           const Divider(height: 28),
           const SectionHeader('Streaming'),
           const SizedBox(height: MoonlightSpacing.sm),
+          const FieldLabel('Engine'),
+          StudioDropdown<String>(
+            value: _draft.useMirror ? 'mirror' : 'joyai',
+            items: const {
+              'joyai': 'JoyAI (quality)',
+              'mirror': 'Instant Mirror (fast)',
+            },
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() => _draft =
+                  _draft.copyWith(useMirror: value == 'mirror'));
+            },
+          ),
+          if (_draft.useMirror)
+            const InlineNotice(
+              message:
+                  'Instant Mirror restyles your camera from the prompt text (StreamDiffusionV2). Output is ~15-18 fps at 832x480; the look is stylised, not identity-grade or photoreal - your avatar reference image is NOT used. It is still cloud (~0.5-0.65 s end-to-end), not a local mirror, and the server runs only one engine at a time: the pod must already run the mirror for this to connect. There is no face gate and no prompt enhancement - the prompt is the main control.',
+              color: MoonlightPalette.warning,
+              icon: Icons.speed_outlined,
+            ),
+          const SizedBox(height: MoonlightSpacing.sm),
           Row(
             children: [
               Expanded(
@@ -1243,6 +1264,7 @@ class _CloudSettingsPanelState extends ConsumerState<_CloudSettingsPanel> {
           const SizedBox(height: MoonlightSpacing.md),
           Row(
             children: [
+              if (!_draft.useMirror) ...[
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1264,6 +1286,7 @@ class _CloudSettingsPanelState extends ConsumerState<_CloudSettingsPanel> {
                   ],
                 ),
               ),
+              ],
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -1291,6 +1314,7 @@ class _CloudSettingsPanelState extends ConsumerState<_CloudSettingsPanel> {
             ],
           ),
           const SizedBox(height: MoonlightSpacing.md),
+          if (!_draft.useMirror)
           SettingSwitchRow(
             title: 'Prompt enhancement',
             subtitle:
@@ -1663,7 +1687,7 @@ class _AboutSettings extends ConsumerWidget {
           const SectionHeader('Components'),
           const SizedBox(height: MoonlightSpacing.sm),
           const KeyValueRow('Video', 'FFmpeg dshow capture, ONNX engines'),
-          const KeyValueRow('Cloud', 'JoyAI-Video-Edit 1.1 (WebSocket)'),
+          const KeyValueRow('Cloud', 'JoyAI-Video-Edit / Instant Mirror (WS)'),
           const KeyValueRow(
             'Voice',
             'Seed-VC realtime (GPL-3.0) or in-process DSP',
