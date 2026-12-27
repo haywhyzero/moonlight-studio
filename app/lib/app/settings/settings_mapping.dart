@@ -30,6 +30,19 @@ PipelineConfig pipelineConfigFromSettings(
   // them before encoding saves CPU and upload bandwidth.
   engineSettings['joyai_cloud']!['frameRateCap'] = settings.cloud.fps;
 
+  // Instant Mirror: same connection, own prompt, mirror contract forced.
+  final mirror = cloud.copyWith(
+    useMirror: true,
+    detectionMode: 'off',
+    promptEnhancement: false,
+    width: 832,
+    height: 480,
+    maxInFlightFrames: 12,
+  );
+  (engineSettings['instant_mirror'] ??= {}).addAll(mirror.toEngineSettings());
+  engineSettings['instant_mirror']!['prompt'] = settings.cloud.mirrorPrompt;
+  engineSettings['instant_mirror']!['frameRateCap'] = settings.cloud.fps;
+
   (engineSettings['seed_vc'] ??= {}).addAll({
     'referenceAudioPath': settings.voice.referenceAudioPath ?? '',
     'diffusionSteps': settings.voice.diffusionSteps,

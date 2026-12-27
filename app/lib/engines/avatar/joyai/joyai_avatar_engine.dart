@@ -37,9 +37,17 @@ import '../../../infrastructure/joyai/joyai_transport.dart';
 class JoyAiAvatarEngine implements AvatarEngine {
   JoyAiAvatarEngine({
     JoyAiTransport Function()? transportFactory,
-  }) : _transportFactory = transportFactory ?? WebSocketJoyAiTransport.new;
+    bool mirror = false,
+  })  : _transportFactory = transportFactory ?? WebSocketJoyAiTransport.new,
+        _mirrorMode = mirror;
 
   static const String engineId = 'joyai_cloud';
+
+  /// Instant Mirror (StreamDiffusionV2): the same wire protocol on the
+  /// same endpoint; the server runs one engine at a time.
+  static const String mirrorEngineId = 'instant_mirror';
+
+  final bool _mirrorMode;
 
   final JoyAiTransport Function() _transportFactory;
   final StreamController<JoyAiStatus> _statusController =
@@ -81,6 +89,7 @@ class JoyAiAvatarEngine implements AvatarEngine {
   /// back); they drive the encode/decode paths below.
   String _inputCodec = 'mjpeg';
   String _outputCodec = 'mjpeg';
+
   /// True when the server reports the Instant Mirror engine (started).
   bool _mirror = false;
   int _sessionWidth = 0;
@@ -106,13 +115,14 @@ class JoyAiAvatarEngine implements AvatarEngine {
   String? _gateMessage;
 
   @override
-  String get id => engineId;
+  String get id => _mirrorMode ? mirrorEngineId : engineId;
 
   @override
-  String get name => 'JoyAI-Video-Edit 1.1 (Cloud)';
+  String get name =>
+      _mirrorMode ? 'Instant Mirror' : 'JoyAI-Video-Edit 1.1 (Cloud)';
 
   @override
-  AvatarEngineCapabilities get capabilities => const AvatarEngineCapabilities(
+  AvatarEngineCapabilities get capabilities => AvatarEngineCapabilities(
         supportsGpu: true,
         supportsCpu: false,
         supportsMotionTransfer: false,
@@ -120,9 +130,9 @@ class JoyAiAvatarEngine implements AvatarEngine {
         supportsAudioDrivenLipSync: false,
         supportsRealtime: true,
         motionInput: MotionInput.none,
-        recommendedWidth: 840,
+        recommendedWidth: _mirrorMode ? 832 : 840,
         recommendedHeight: 480,
-        recommendedFps: 24,
+        recommendedFps: _mirrorMode ? 16 : 24,
         minimumMemoryMb: 0,
       );
 
@@ -136,7 +146,18 @@ class JoyAiAvatarEngine implements AvatarEngine {
     _config = JoyAiConfig.fromEngineSettings(config.values);
     _prompt = config.getOr<String>('prompt', '');
     _mock = _config!.mockMode;
-    _mirror = _config!.useMirror;
+    if (_mirrorMode) {
+      // Force the mirror contract regardless of what the settings map says.
+      _config = _config!.copyWith(
+        useMirror: true,
+        detectionMode: 'off',
+        promptEnhancement: false,
+        width: 832,
+        height: 480,
+        maxInFlightFrames: 12,
+      );
+    }
+    _mirror = _mirrorMode;
     _referenceBytes = null;
     _referenceMime = 'image/png';
     _lastOutput = null;
@@ -174,6 +195,11 @@ class JoyAiAvatarEngine implements AvatarEngine {
 
   @override
   Future<AvatarPreparationResult> prepareAvatar(AvatarSource source) async {
+    if (_mirrorMode) {
+      // Instant Mirror ignores ref_image entirely; no identity conditioning.
+      _referenceBytes = null;
+      return AvatarPreparationResult(success: true, engineId: id);
+    }
     final path = source.imagePath;
     if (path.isEmpty) {
       _referenceBytes = null;
@@ -443,6 +469,8 @@ class JoyAiAvatarEngine implements AvatarEngine {
           'Enhancing the prompt on the server…',
         );
       case 'prompt_enhanced':
+        // The mirror never runs prompt enhancement.
+        if (_mirror) return;
         _publish(
           JoyAiState.processing,
           'Server prompt enhancement applied.',
@@ -472,7 +500,7 @@ class JoyAiAvatarEngine implements AvatarEngine {
           final rtt = DateTime.now().millisecondsSinceEpoch - t.toInt();
           _status = _status.copyWith(roundTripMs: rtt.clamp(0, 120000));
           _statusController.add(_status);
-        _adaptQuality(rtt.clamp(0, 120000));
+          _adaptQuality(rtt.clamp(0, 120000));
         }
       case 'session_timeout':
         _log('session_timeout message=${message['message']} '
@@ -539,8 +567,8 @@ class JoyAiAvatarEngine implements AvatarEngine {
     final height = (message['height'] as num?)?.toInt();
     final mock = message['mock'] == true || _mock;
     // The mirror announces itself here; same transport and protocol.
-    _mirror = message['mirror'] == true ||
-    message['engine'] == 'streamdiffusionv2';
+    _mirror =
+        message['mirror'] == true || message['engine'] == 'streamdiffusionv2';
     _log('started ${width ?? _config?.width}x${height ?? _config?.height} '
         'detection=${message['detection_mode'] ?? _config?.detectionMode} '
         'input=${message['input_codec']} output=${message['output_codec']} '
@@ -563,12 +591,23 @@ class JoyAiAvatarEngine implements AvatarEngine {
       mock
           ? 'Mock session started. No frames are sent and no inference runs.'
           : _mirror
-          ? 'Instant Mirror session started: '
-           '${width ?? _config!.width}×${height ?? _config!.height} '
-           '@ ${_config!.fps} fps in, ~15-18 fps out.'
-          : 'Cloud session started: ${width ?? _config!.width}×'
-            '${height ?? _config!.height} @ ${_config!.fps} fps.',
+              ? 'Instant Mirror session started: '
+                  '${width ?? _config!.width}×${height ?? _config!.height} '
+                  '@ ${_config!.fps} fps in, ~15-18 fps out.'
+              : 'Cloud session started: ${width ?? _config!.width}×'
+                  '${height ?? _config!.height} @ ${_config!.fps} fps.',
     );
+    if (!mock && _mirrorMode != _mirror) {
+      // The pod runs one engine at a time: name what is really running.
+      final running = _mirror ? 'Instant Mirror (streamdiffusionv2)' : 'JoyAI';
+      final selected = _mirrorMode ? 'Instant Mirror' : 'JoyAI';
+      _log('engine mismatch: selected=$selected server=$running');
+      _publish(
+        JoyAiState.processing,
+        'This server is currently running $running; ask the operator to '
+        'switch it to $selected. The session continues on $running.',
+      );
+    }
     final completer = _startCompleter;
     if (completer != null && !completer.isCompleted) completer.complete();
   }
@@ -629,7 +668,7 @@ class JoyAiAvatarEngine implements AvatarEngine {
         timestamp: DateTime.now(),
       );
       if (_disposed || _stopping || generation != _generation) return;
-        _renderOutput(frame, meta);
+      _renderOutput(frame, meta);
     } catch (error) {
       SessionLog.write('joyai', 'output decode failed: $error');
       _serverDropped++;
@@ -775,7 +814,7 @@ class JoyAiAvatarEngine implements AvatarEngine {
         SessionLog.write(
           'joyai',
           'encode_ms=$encMs codec=$_inputCodec '
-          'frame=${sourceFrame.width}x${sourceFrame.height}',
+              'frame=${sourceFrame.width}x${sourceFrame.height}',
         );
       }
       if (_stopping || _disposed) return fallback;
@@ -825,7 +864,7 @@ class JoyAiAvatarEngine implements AvatarEngine {
         await encoder.start();
         _h264Encoder = encoder;
         _log('h264 uplink encoder ready $_sessionWidth x $_sessionHeight '
-          '@${_config?.fps ?? 15}fps');
+            '@${_config?.fps ?? 15}fps');
       } catch (error) {
         _h264Encoder = null;
         _inputCodec = 'mjpeg';
@@ -919,7 +958,7 @@ class JoyAiAvatarEngine implements AvatarEngine {
       'value': target,
     });
     _log('set_output_quality $target (rtt=${rttMs}ms, '
-      'ceiling=$_qualityCeiling)');
+        'ceiling=$_qualityCeiling)');
   }
 
   String? get _referenceDataUrl {

@@ -214,10 +214,10 @@ class CloudSettings {
   final bool mockMode;
   final String prompt;
 
-  /// True selects the Instant Mirror (StreamDiffusionV2) engine instead
-  /// of JoyAI. Same WS endpoint and protocol; the server runs one engine
-  /// at a time. See docs/mirror-integration.md.
-  final bool useMirror;
+  /// The Instant Mirror engine's own prompt (Inspector-managed). Kept
+  /// separate from [prompt] so switching engines never carries a prompt
+  /// across. See docs/mirror-integration.md.
+  final String mirrorPrompt;
 
   const CloudSettings({
     this.serverUrl = '',
@@ -236,7 +236,7 @@ class CloudSettings {
     this.maxInFlightFrames = 40,
     this.mockMode = false,
     this.prompt = '',
-    this.useMirror = false,
+    this.mirrorPrompt = '',
   });
 
   bool get isConfigured => resolvedServerUrl.trim().isNotEmpty;
@@ -270,7 +270,7 @@ class CloudSettings {
     int? maxInFlightFrames,
     bool? mockMode,
     String? prompt,
-    bool? useMirror,
+    String? mirrorPrompt,
   }) =>
       CloudSettings(
         serverUrl: serverUrl ?? this.serverUrl,
@@ -291,7 +291,7 @@ class CloudSettings {
         maxInFlightFrames: maxInFlightFrames ?? this.maxInFlightFrames,
         mockMode: mockMode ?? this.mockMode,
         prompt: prompt ?? this.prompt,
-        useMirror: useMirror ?? this.useMirror,
+        mirrorPrompt: mirrorPrompt ?? this.mirrorPrompt,
       );
 
   /// The token is intentionally absent. See the class comment.
@@ -311,7 +311,7 @@ class CloudSettings {
         'maxInFlightFrames': maxInFlightFrames,
         'mockMode': mockMode,
         'prompt': prompt,
-        'useMirror': useMirror,
+        'mirrorPrompt': mirrorPrompt,
       };
 
   factory CloudSettings.fromJson(Map<String, dynamic> json) => CloudSettings(
@@ -331,7 +331,7 @@ class CloudSettings {
         maxInFlightFrames: _int(json['maxInFlightFrames'], 40),
         mockMode: _bool(json['mockMode'], false),
         prompt: _string(json['prompt']) ?? '',
-        useMirror: _bool(json['useMirror'], false),
+        mirrorPrompt: _string(json['mirrorPrompt']) ?? '',
       );
 }
 
@@ -451,14 +451,10 @@ class VoiceSettings {
         beatricePythonExecutable:
             beatricePythonExecutable ?? this.beatricePythonExecutable,
         beatriceVoice: beatriceVoice ?? this.beatriceVoice,
-        beatriceSourcePitch:
-            beatriceSourcePitch ?? this.beatriceSourcePitch,
-        beatriceFormantShift:
-            beatriceFormantShift ?? this.beatriceFormantShift,
-        beatricePitchOffset:
-            beatricePitchOffset ?? this.beatricePitchOffset,
-        beatriceOutputGainDb:
-            beatriceOutputGainDb ?? this.beatriceOutputGainDb,
+        beatriceSourcePitch: beatriceSourcePitch ?? this.beatriceSourcePitch,
+        beatriceFormantShift: beatriceFormantShift ?? this.beatriceFormantShift,
+        beatricePitchOffset: beatricePitchOffset ?? this.beatricePitchOffset,
+        beatriceOutputGainDb: beatriceOutputGainDb ?? this.beatriceOutputGainDb,
       );
 
   Map<String, dynamic> toJson() => {
@@ -577,7 +573,8 @@ class VoiceProfileRecord {
         engine: _string(json['engine']) ?? 'reference',
         beatriceModelPath: _string(json['beatriceModelPath']),
         beatriceVoice: (json['beatriceVoice'] as num?)?.toInt(),
-        beatriceFormantShift: (json['beatriceFormantShift'] as num?)?.toDouble(),
+        beatriceFormantShift:
+            (json['beatriceFormantShift'] as num?)?.toDouble(),
         beatricePitchOffset: (json['beatricePitchOffset'] as num?)?.toDouble(),
         beatriceOutputGainDb:
             (json['beatriceOutputGainDb'] as num?)?.toDouble(),
@@ -644,7 +641,7 @@ class AccountSettings {
         serverUrl: _string(json['serverUrl']) ?? '',
         enforceLicense: _bool(json['enforceLicense'], true),
         offlineGraceDays:
-      _int(json['offlineGraceDays'], 7).clamp(0, kMaxOfflineGraceDays),
+            _int(json['offlineGraceDays'], 7).clamp(0, kMaxOfflineGraceDays),
         onboardingComplete: _bool(json['onboardingComplete'], false),
       );
 }
@@ -703,13 +700,11 @@ class UpdateSettings {
         if (dismissedVersion != null) 'dismissedVersion': dismissedVersion,
       };
 
-  factory UpdateSettings.fromJson(Map<String, dynamic> json) =>
-      UpdateSettings(
-        autoCheck: json['autoCheck'] is bool
-            ? json['autoCheck'] as bool
-            : true,
-        dismissedVersion:
-            json['dismissedVersion'] is String ? json['dismissedVersion'] : null,
+  factory UpdateSettings.fromJson(Map<String, dynamic> json) => UpdateSettings(
+        autoCheck: json['autoCheck'] is bool ? json['autoCheck'] as bool : true,
+        dismissedVersion: json['dismissedVersion'] is String
+            ? json['dismissedVersion']
+            : null,
       );
 }
 
@@ -765,38 +760,48 @@ class AppSettings {
         'cloud': cloud.toJson(),
         'voice': voice.toJson(),
         'account': account.toJson(),
-      'update': update.toJson(),
+        'update': update.toJson(),
         'voiceProfiles': [for (final p in voiceProfiles) p.toJson()],
       };
 
-  factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-        general: _map(json['general']) == null
-            ? const GeneralSettings()
-            : GeneralSettings.fromJson(_map(json['general'])!),
-        video: _map(json['video']) == null
-            ? const VideoSettings()
-            : VideoSettings.fromJson(_map(json['video'])!),
-        audio: _map(json['audio']) == null
-            ? const AudioSettings()
-            : AudioSettings.fromJson(_map(json['audio'])!),
-        cloud: _map(json['cloud']) == null
-            ? const CloudSettings()
-            : CloudSettings.fromJson(_map(json['cloud'])!),
-        voice: _map(json['voice']) == null
-            ? const VoiceSettings()
-            : VoiceSettings.fromJson(_map(json['voice'])!),
-        account: _map(json['account']) == null
-            ? const AccountSettings()
-            : AccountSettings.fromJson(_map(json['account'])!),
-        update: _map(json['update']) == null
-            ? const UpdateSettings()
-            : UpdateSettings.fromJson(_map(json['update'])!),
-        voiceProfiles: [
-          for (final raw in (json['voiceProfiles'] as List? ?? const []))
-            if (raw is Map)
-              VoiceProfileRecord.fromJson(raw.cast<String, dynamic>()),
-        ],
-      );
+  factory AppSettings.fromJson(Map<String, dynamic> json) {
+    // One-time migration: 1.2.3 persisted cloud.useMirror to
+    // select the Instant Mirror engine. Honour it once, then
+    // stop writing the flag (toJson no longer emits it).
+    var video = _map(json['video']) == null
+        ? const VideoSettings()
+        : VideoSettings.fromJson(_map(json['video'])!);
+    if (_bool(_map(json['cloud'])?['useMirror'], false) &&
+        video.avatarEngineId != 'instant_mirror') {
+      video = video.copyWith(avatarEngineId: 'instant_mirror');
+    }
+    return AppSettings(
+      general: _map(json['general']) == null
+          ? const GeneralSettings()
+          : GeneralSettings.fromJson(_map(json['general'])!),
+      video: video,
+      audio: _map(json['audio']) == null
+          ? const AudioSettings()
+          : AudioSettings.fromJson(_map(json['audio'])!),
+      cloud: _map(json['cloud']) == null
+          ? const CloudSettings()
+          : CloudSettings.fromJson(_map(json['cloud'])!),
+      voice: _map(json['voice']) == null
+          ? const VoiceSettings()
+          : VoiceSettings.fromJson(_map(json['voice'])!),
+      account: _map(json['account']) == null
+          ? const AccountSettings()
+          : AccountSettings.fromJson(_map(json['account'])!),
+      update: _map(json['update']) == null
+          ? const UpdateSettings()
+          : UpdateSettings.fromJson(_map(json['update'])!),
+      voiceProfiles: [
+        for (final raw in (json['voiceProfiles'] as List? ?? const []))
+          if (raw is Map)
+            VoiceProfileRecord.fromJson(raw.cast<String, dynamic>()),
+      ],
+    );
+  }
 }
 
 Map<String, dynamic>? _map(Object? value) =>

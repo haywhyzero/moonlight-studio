@@ -234,7 +234,7 @@ class _Header extends ConsumerWidget {
     final (color, label) = _statusStyle(status);
     final isCloud = ref.watch(
       appSettingsProvider
-          .select((s) => s.video.avatarEngineId == 'joyai_cloud'),
+          .select((s) => isCloudAvatarEngine(s.video.avatarEngineId)),
     );
 
     return Row(
@@ -461,6 +461,9 @@ class _SessionSummary extends ConsumerWidget {
       'joyai_cloud' => settings.cloud.mockMode
           ? 'JoyAI (mock, no frames sent)'
           : 'JoyAI cloud',
+      'instant_mirror' => settings.cloud.mockMode
+          ? 'Instant Mirror (mock, no frames sent)'
+          : 'Instant Mirror (cloud)',
       'liveportrait' => 'LivePortrait (experimental)',
       'inswapper_onnx' => 'Face swap (local ONNX)',
       _ => id,
@@ -752,7 +755,7 @@ class _TransportBar extends ConsumerWidget {
       return;
     }
     final settings = ref.read(appSettingsProvider);
-    final isCloud = settings.video.avatarEngineId == 'joyai_cloud';
+    final isCloud = isCloudAvatarEngine(settings.video.avatarEngineId);
     if (isCloud &&
         !settings.cloud.mockMode &&
         settings.general.confirmCloudStart) {
@@ -761,8 +764,9 @@ class _TransportBar extends ConsumerWidget {
         builder: (context) => AlertDialog(
           title: const Text('Send frames to the cloud?'),
           content: const Text(
-            'JoyAI runs on a remote GPU. Camera frames will be transmitted to '
-            'the configured server only after you start, and only while this '
+            'The selected cloud engine runs on a remote GPU. Camera '
+            'frames will be transmitted to the configured server only '
+            'after you start, and only while this '
             'session is running.\n\n'
             'Nothing is recorded by the app. Press Stop Studio at any time to '
             'immediately close the cloud session.',

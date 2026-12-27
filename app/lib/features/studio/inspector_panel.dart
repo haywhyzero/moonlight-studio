@@ -11,6 +11,7 @@ import '../../app/widgets/studio_ui.dart';
 import '../../domain/models/joyai_config.dart';
 import '../../domain/models/joyai_state.dart';
 import '../../infrastructure/joyai/joyai_health_probe.dart';
+import '../../engines/avatar/joyai/joyai_avatar_engine.dart';
 import '../voice/voice_effect_labels.dart';
 import '../voice/voice_studio_dialog.dart';
 import 'prompt_presets.dart';
@@ -36,7 +37,8 @@ class InspectorPanel extends ConsumerWidget {
     final engine = registry.getAvatarEngine(
       settings.video.avatarEngineId ?? 'mock_avatar',
     );
-    final isCloud = engine?.id == 'joyai_cloud';
+    final isCloud = isCloudAvatarEngine(engine?.id);
+    final isMirror = engine?.id == JoyAiAvatarEngine.mirrorEngineId;
 
     void update(AppSettings Function(AppSettings current) change) {
       ref.read(appSettingsProvider.notifier).update(change);
@@ -88,36 +90,42 @@ class InspectorPanel extends ConsumerWidget {
                   ),
                 ],
                 const SizedBox(height: MoonlightSpacing.md),
-                FieldLabel(
-                  engine?.capabilities.supportsIdentitySwap == true
-                      ? 'Identity reference'
-                      : 'Reference image',
-                  hint: 'PNG, JPEG or WebP',
-                ),
-                _ReferenceImage(
-                  path: settings.video.referenceImagePath,
-                  enabled: !locked,
-                  onPick: () async {
-                    final result = await FilePicker.platform.pickFiles(
-                      type: FileType.custom,
-                      allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
-                    );
-                    final path = result?.files.single.path;
-                    if (path == null) return;
-                    update((s) => s.copyWith(
-                          video: s.video.copyWith(referenceImagePath: path),
-                        ));
-                  },
-                  onRemove: () => update((s) => s.copyWith(
-                        video: s.video.copyWith(clearReferenceImage: true),
-                      )),
-                ),
+                if (!isMirror) ...[
+                  FieldLabel(
+                    engine?.capabilities.supportsIdentitySwap == true
+                        ? 'Identity reference'
+                        : 'Reference image',
+                    hint: 'PNG, JPEG or WebP',
+                  ),
+                  _ReferenceImage(
+                    path: settings.video.referenceImagePath,
+                    enabled: !locked,
+                    onPick: () async {
+                      final result = await FilePicker.platform.pickFiles(
+                        type: FileType.custom,
+                        allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
+                      );
+                      final path = result?.files.single.path;
+                      if (path == null) return;
+                      update((s) => s.copyWith(
+                            video: s.video.copyWith(referenceImagePath: path),
+                          ));
+                    },
+                    onRemove: () => update((s) => s.copyWith(
+                          video: s.video.copyWith(clearReferenceImage: true),
+                        )),
+                  ),
+                ],
               ],
             ),
           ),
           if (isCloud) ...[
             const SizedBox(height: MoonlightSpacing.sm),
-            _CloudInspector(locked: locked),
+            _CloudInspector(
+              key: ValueKey(isMirror),
+              locked: locked,
+              mirror: isMirror,
+            ),
           ],
           const SizedBox(height: MoonlightSpacing.sm),
           StudioPanel(
@@ -182,6 +190,9 @@ class InspectorPanel extends ConsumerWidget {
         'joyai_cloud' =>
           'Sends frames to a JoyAI-Video-Edit server over WebSocket. Explicit '
               'consent is required before any frame leaves this machine.',
+        'instant_mirror' =>
+          'Restyles the whole frame from your prompt (StreamDiffusionV2) over '
+              'the shared cloud WebSocket. No reference image is used.',
         _ => 'Engine settings apply on the next Start.',
       };
 }
@@ -285,7 +296,16 @@ class _ReferenceImage extends StatelessWidget {
 
 class _CloudInspector extends ConsumerStatefulWidget {
   final bool locked;
-  const _CloudInspector({required this.locked});
+
+  /// True renders the Instant Mirror variant (own prompt + style presets,
+  /// no reference image, no face gate / prompt enhancement).
+  final bool mirror;
+
+  const _CloudInspector({
+    super.key,
+    required this.locked,
+    required this.mirror,
+  });
 
   @override
   ConsumerState<_CloudInspector> createState() => _CloudInspectorState();
@@ -297,6 +317,14 @@ class _CloudInspectorState extends ConsumerState<_CloudInspector> {
   bool _testing = false;
   JoyAiHealthResult? _testResult;
 
+  static const _mirrorCons =
+      'Instant Mirror restyles your camera from the prompt '
+      '(StreamDiffusionV2). Output is ~15\u201318 fps at 832\u00d7480 and '
+      'stylised, not identity-grade or photoreal.\n'
+      'Your avatar reference image is not used by Instant Mirror.\n'
+      'Still cloud, not a local mirror: ~0.55\u20130.65 s end-to-end.\n'
+      'One engine runs on the server at a time.';
+
   @override
   void dispose() {
     _promptController.dispose();
@@ -306,15 +334,32 @@ class _CloudInspectorState extends ConsumerState<_CloudInspector> {
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(appSettingsProvider);
-    final engine = ref.watch(joyaiEngineProvider);
-    final status = ref.watch(joyaiStatusProvider).asData?.value ??
+    final engine = widget.mirror
+        ? ref.watch(mirrorEngineProvider)
+        : ref.watch(joyaiEngineProvider);
+    final status = (widget.mirror
+                ? ref.watch(mirrorStatusProvider)
+                : ref.watch(joyaiStatusProvider))
+            .asData
+            ?.value ??
         engine?.status ??
         JoyAiStatus.initial;
     final config = ref.watch(joyaiConfigProvider);
     final cloud = settings.cloud;
 
     if (!_promptInitialized) {
-      _promptController.text = cloud.prompt;
+      _promptController.text =
+          widget.mirror ? cloud.mirrorPrompt : cloud.prompt;
+      if (widget.mirror && cloud.mirrorPrompt.trim().isEmpty) {
+        // Auto-fill the first style preset so Start works immediately.
+        _promptController.text = kMirrorPromptPresets.first.text;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ref.read(appSettingsProvider.notifier).update((s) => s.copyWith(
+              cloud: s.cloud
+                  .copyWith(mirrorPrompt: kMirrorPromptPresets.first.text)));
+        });
+      }
       _promptInitialized = true;
     }
 
@@ -325,7 +370,9 @@ class _CloudInspectorState extends ConsumerState<_CloudInspector> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionHeader(
-            'Cloud · JoyAI',
+            widget.mirror
+                ? 'Cloud \u00b7 Instant Mirror'
+                : 'Cloud \u00b7 JoyAI',
             subtitle: cloud.resolvedServerUrl.trim().isEmpty
                 ? 'No server configured'
                 : cloud.resolvedServerUrl,
@@ -334,8 +381,7 @@ class _CloudInspectorState extends ConsumerState<_CloudInspector> {
           const SizedBox(height: MoonlightSpacing.sm),
           if (!cloud.isConfigured && !cloud.mockMode)
             const InlineNotice(
-              message:
-                  'This build has no built-in JoyAI cloud origin. The local '
+              message: 'This build has no built-in cloud origin. The local '
                   'engines stay fully usable without it.',
               color: MoonlightPalette.warning,
               icon: Icons.cloud_off_outlined,
@@ -349,21 +395,33 @@ class _CloudInspectorState extends ConsumerState<_CloudInspector> {
               icon: Icons.science_outlined,
             )
           else ...[
+            if (widget.mirror) ...[
+              const InlineNotice(
+                message: _mirrorCons,
+                color: MoonlightPalette.warning,
+                icon: Icons.speed_outlined,
+              ),
+              const SizedBox(height: MoonlightSpacing.sm),
+            ],
             const FieldLabel('Transformation prompt'),
             TextField(
               controller: _promptController,
               minLines: 2,
               maxLines: 4,
               enabled: !widget.locked,
-              decoration: const InputDecoration(
-                hintText:
-                    'Describe the look you want, e.g. "clean studio lighting, '
-                    'warm cinematic grade".',
+              decoration: InputDecoration(
+                hintText: widget.mirror
+                    ? 'Describe the overall look, e.g. "oil painting, warm '
+                        'palette".'
+                    : 'Describe the look you want, e.g. "clean studio '
+                        'lighting, warm cinematic grade".',
               ),
               onChanged: (value) => ref
                   .read(appSettingsProvider.notifier)
                   .update((s) => s.copyWith(
-                        cloud: s.cloud.copyWith(prompt: value),
+                        cloud: widget.mirror
+                            ? s.cloud.copyWith(mirrorPrompt: value)
+                            : s.cloud.copyWith(prompt: value),
                       )),
             ),
             if (_promptController.text.trim().isEmpty)
@@ -373,18 +431,19 @@ class _CloudInspectorState extends ConsumerState<_CloudInspector> {
                 color: MoonlightPalette.textTertiary,
               ),
             const SizedBox(height: MoonlightSpacing.sm),
-            const FieldLabel('Presets'),
+            FieldLabel(widget.mirror ? 'Style presets' : 'Presets'),
             Wrap(
               spacing: 6,
               runSpacing: 6,
               children: [
-                for (final preset in kPromptPresets)
+                for (final preset
+                    in widget.mirror ? kMirrorPromptPresets : kPromptPresets)
                   ActionChip(
-                    avatar: preset.referenceAware
+                    avatar: !widget.mirror && preset.referenceAware
                         ? const Icon(Icons.person_outline, size: 14)
                         : null,
-                    label: Text(preset.name,
-                        style: const TextStyle(fontSize: 11)),
+                    label:
+                        Text(preset.name, style: const TextStyle(fontSize: 11)),
                     onPressed: widget.locked
                         ? null
                         : () {
@@ -392,21 +451,58 @@ class _CloudInspectorState extends ConsumerState<_CloudInspector> {
                             ref
                                 .read(appSettingsProvider.notifier)
                                 .update((s) => s.copyWith(
-                                      cloud:
-                                          s.cloud.copyWith(
-                                              prompt: preset.text),
+                                      cloud: widget.mirror
+                                          ? s.cloud.copyWith(
+                                              mirrorPrompt: preset.text)
+                                          : s.cloud
+                                              .copyWith(prompt: preset.text),
                                     ));
                             setState(() {});
                           },
                   ),
               ],
             ),
-            const HintText(
-              'Presets describe the target look; JoyAI keeps your motion '
-              'and framing. Presets with a person icon pair with a '
-              'reference image (identity transfer).',
+            HintText(
+              widget.mirror
+                  ? 'Presets restyle the whole frame; Instant Mirror keeps no '
+                      'identity or reference image.'
+                  : 'Presets describe the target look; JoyAI keeps your motion '
+                      'and framing. Presets with a person icon pair with a '
+                      'reference image (identity transfer).',
               color: MoonlightPalette.textTertiary,
             ),
+            if (!widget.mirror) ...[
+              const SizedBox(height: MoonlightSpacing.sm),
+              const FieldLabel('Face detection'),
+              StudioDropdown<String>(
+                value: cloud.detectionMode,
+                items: const {
+                  'off': 'Off (fastest)',
+                  'near': 'Near (recommended)',
+                  'full': 'Full',
+                },
+                onChanged: widget.locked
+                    ? null
+                    : (value) {
+                        if (value == null) return;
+                        ref.read(appSettingsProvider.notifier).update((s) =>
+                            s.copyWith(
+                                cloud: s.cloud.copyWith(detectionMode: value)));
+                      },
+              ),
+              SettingSwitchRow(
+                title: 'Prompt enhancement',
+                subtitle:
+                    'Runs the server-side Qwen prompt enhancer. Disabled on '
+                    'the RTX 5090 profile because it costs VRAM.',
+                value: cloud.promptEnhancement,
+                onChanged: widget.locked
+                    ? null
+                    : (value) => ref.read(appSettingsProvider.notifier).update(
+                        (s) => s.copyWith(
+                            cloud: s.cloud.copyWith(promptEnhancement: value))),
+              ),
+            ],
             const SizedBox(height: MoonlightSpacing.sm),
             Row(
               children: [
@@ -421,7 +517,7 @@ class _CloudInspectorState extends ConsumerState<_CloudInspector> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.network_check, size: 16),
-                    label: Text(_testing ? 'Testing…' : 'Test connection'),
+                    label: Text(_testing ? 'Testing\u2026' : 'Test connection'),
                   ),
                 ),
                 const SizedBox(width: 8),

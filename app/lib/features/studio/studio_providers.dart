@@ -13,6 +13,7 @@ import '../../domain/pipeline/pipeline_health.dart';
 import '../../domain/pipeline/studio_session.dart';
 import '../../domain/services/engine_registry.dart';
 import '../../engines/avatar/joyai/joyai_avatar_engine.dart';
+import '../../domain/interfaces/avatar_engine.dart';
 import '../../infrastructure/audio/audio_source.dart';
 import '../../infrastructure/audio/ffmpeg_audio_discovery.dart';
 import '../../infrastructure/camera/camera_source.dart';
@@ -56,6 +57,26 @@ final joyaiEngineProvider = Provider<JoyAiAvatarEngine?>((ref) {
 /// avatar engine. Settings uses this for the connection indicator.
 final joyaiStatusProvider = StreamProvider<JoyAiStatus>((ref) {
   final engine = ref.watch(joyaiEngineProvider);
+  if (engine == null) return Stream<JoyAiStatus>.value(JoyAiStatus.initial);
+  return engine.statusChanges;
+});
+
+/// The Instant Mirror engine instance (same class, mirror mode forced).
+final mirrorEngineProvider = Provider<JoyAiAvatarEngine?>((ref) {
+  final engine = ref
+      .watch(engineRegistryProvider)
+      .getAvatarEngine(JoyAiAvatarEngine.mirrorEngineId);
+  return engine is JoyAiAvatarEngine ? engine : null;
+});
+
+/// True for avatar engines that stream frames to the cloud over the
+/// shared WebSocket protocol (JoyAI or Instant Mirror).
+bool isCloudAvatarEngine(String? id) =>
+    id == JoyAiAvatarEngine.engineId || id == JoyAiAvatarEngine.mirrorEngineId;
+
+/// Live status of the Instant Mirror engine.
+final mirrorStatusProvider = StreamProvider<JoyAiStatus>((ref) {
+  final engine = ref.watch(mirrorEngineProvider);
   if (engine == null) return Stream<JoyAiStatus>.value(JoyAiStatus.initial);
   return engine.statusChanges;
 });
@@ -218,12 +239,15 @@ class StudioController extends StateNotifier<StudioSnapshot> {
     if (isCloud && !cloudConfig.mockMode) {
       if (!cloudConfig.isConfigured) {
         _fail(
-          'JoyAI has no built-in service origin in this build. Choose a local '
-          'engine.',
+          'The cloud engines have no built-in service origin in this '
+          'build. Choose a local engine.',
         );
         return;
       }
-      if (settings.cloud.prompt.trim().isEmpty) {
+      final prompt = engine.id == JoyAiAvatarEngine.mirrorEngineId
+          ? settings.cloud.mirrorPrompt
+          : settings.cloud.prompt;
+      if (prompt.trim().isEmpty) {
         _fail('Enter a transformation prompt in the Studio inspector first.');
         return;
       }
@@ -234,7 +258,9 @@ class StudioController extends StateNotifier<StudioSnapshot> {
     }
 
     final referencePath = settings.video.referenceImagePath;
+    // Instant Mirror never uses a reference image; mock never needs one.
     if (engine.id != 'mock_avatar' &&
+        !isCloudAvatarEngine(engine.id) &&
         (referencePath == null || referencePath.isEmpty)) {
       _fail('Choose a reference image before starting this engine.');
       return;
@@ -267,7 +293,7 @@ class StudioController extends StateNotifier<StudioSnapshot> {
       await capture.start();
       _capture = capture;
       _ref.read(activeSessionProvider.notifier).state = session;
-      _listenToCloud(isCloud);
+      _listenToCloud(engine);
       state = StudioSnapshot(
         status: StudioStatus.processing,
         stage: isCloud ? 'Cloud session started.' : 'Live.',
@@ -365,11 +391,9 @@ class StudioController extends StateNotifier<StudioSnapshot> {
     if (mounted) _fail(message);
   }
 
-  void _listenToCloud(bool isCloud) {
+  void _listenToCloud(AvatarEngine engine) {
     _cloudSub?.cancel();
-    if (!isCloud) return;
-    final engine = _ref.read(joyaiEngineProvider);
-    if (engine == null) return;
+    if (engine is! JoyAiAvatarEngine) return;
     _cloudSub = engine.statusChanges.listen((cloud) {
       if (!mounted) return;
       if (state.status == StudioStatus.stopping ||

@@ -139,7 +139,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         2 => const _AudioSettings(),
         3 => const _AccountSettingsPanel(),
         4 => const _CloudSettingsPanel(),
-  5 => const _UpdatesSettings(),
+        5 => const _UpdatesSettings(),
         _ => const _AboutSettings(),
       };
 }
@@ -1055,7 +1055,6 @@ class _CloudSettingsPanelState extends ConsumerState<_CloudSettingsPanel> {
   late CloudSettings _draft;
   late TextEditingController _url;
   late TextEditingController _wsPath;
-  late TextEditingController _prompt;
   late TextEditingController _timeout;
   late TextEditingController _maxAttempts;
   late TextEditingController _delay;
@@ -1067,7 +1066,6 @@ class _CloudSettingsPanelState extends ConsumerState<_CloudSettingsPanel> {
   void dispose() {
     _url.dispose();
     _wsPath.dispose();
-    _prompt.dispose();
     _timeout.dispose();
     _maxAttempts.dispose();
     _delay.dispose();
@@ -1081,7 +1079,6 @@ class _CloudSettingsPanelState extends ConsumerState<_CloudSettingsPanel> {
       _draft = settings.cloud;
       _url = TextEditingController(text: _draft.serverUrl);
       _wsPath = TextEditingController(text: _draft.wsPath);
-      _prompt = TextEditingController(text: _draft.prompt);
       _timeout = TextEditingController(
         text: '${_draft.connectTimeoutSeconds}',
       );
@@ -1195,26 +1192,6 @@ class _CloudSettingsPanelState extends ConsumerState<_CloudSettingsPanel> {
           const Divider(height: 28),
           const SectionHeader('Streaming'),
           const SizedBox(height: MoonlightSpacing.sm),
-          const FieldLabel('Engine'),
-          StudioDropdown<String>(
-            value: _draft.useMirror ? 'mirror' : 'joyai',
-            items: const {
-              'joyai': 'JoyAI (quality)',
-              'mirror': 'Instant Mirror (fast)',
-            },
-            onChanged: (value) {
-              if (value == null) return;
-              setState(() => _draft =
-                  _draft.copyWith(useMirror: value == 'mirror'));
-            },
-          ),
-          if (_draft.useMirror)
-            const InlineNotice(
-              message:
-                  'Instant Mirror restyles your camera from the prompt text (StreamDiffusionV2). Output is ~15-18 fps at 832x480; the look is stylised, not identity-grade or photoreal - your avatar reference image is NOT used. It is still cloud (~0.5-0.65 s end-to-end), not a local mirror, and the server runs only one engine at a time: the pod must already run the mirror for this to connect. There is no face gate and no prompt enhancement - the prompt is the main control.',
-              color: MoonlightPalette.warning,
-              icon: Icons.speed_outlined,
-            ),
           const SizedBox(height: MoonlightSpacing.sm),
           Row(
             children: [
@@ -1264,29 +1241,6 @@ class _CloudSettingsPanelState extends ConsumerState<_CloudSettingsPanel> {
           const SizedBox(height: MoonlightSpacing.md),
           Row(
             children: [
-              if (!_draft.useMirror) ...[
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const FieldLabel('Face detection'),
-                    StudioDropdown<String>(
-                      value: _draft.detectionMode,
-                      items: const {
-                        'off': 'Off (fastest)',
-                        'near': 'Near (recommended)',
-                        'full': 'Full',
-                      },
-                      onChanged: (value) {
-                        if (value == null) return;
-                        setState(() =>
-                            _draft = _draft.copyWith(detectionMode: value));
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              ],
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -1314,17 +1268,6 @@ class _CloudSettingsPanelState extends ConsumerState<_CloudSettingsPanel> {
             ],
           ),
           const SizedBox(height: MoonlightSpacing.md),
-          if (!_draft.useMirror)
-          SettingSwitchRow(
-            title: 'Prompt enhancement',
-            subtitle:
-                'Runs the server-side Qwen prompt enhancer. Disabled on the '
-                'RTX 5090 profile because it costs VRAM.',
-            value: _draft.promptEnhancement,
-            onChanged: (value) => setState(
-              () => _draft = _draft.copyWith(promptEnhancement: value),
-            ),
-          ),
           const Divider(height: 24),
           SettingSwitchRow(
             title: 'Auto reconnect',
@@ -1400,18 +1343,6 @@ class _CloudSettingsPanelState extends ConsumerState<_CloudSettingsPanel> {
               color: MoonlightPalette.warning,
               icon: Icons.science_outlined,
             ),
-          const SizedBox(height: MoonlightSpacing.md),
-          const FieldLabel('Default prompt'),
-          TextField(
-            controller: _prompt,
-            minLines: 2,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              hintText: 'Describe the transformation you want.',
-            ),
-            onChanged: (value) =>
-                setState(() => _draft = _draft.copyWith(prompt: value)),
-          ),
           if (problems.isNotEmpty) ...[
             const SizedBox(height: MoonlightSpacing.sm),
             for (final problem in problems)
@@ -1567,13 +1498,12 @@ class _UpdatesSettings extends ConsumerWidget {
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
             value: settings.update.autoCheck,
-            onChanged: (value) => ref
-                .read(appSettingsProvider.notifier)
-                .update((current) {
-                  return current.copyWith(
-                    update: current.update.copyWith(autoCheck: value),
-                  );
-                }),
+            onChanged: (value) =>
+                ref.read(appSettingsProvider.notifier).update((current) {
+              return current.copyWith(
+                update: current.update.copyWith(autoCheck: value),
+              );
+            }),
             title: const Text('Check for updates on startup'),
             subtitle: const Text(
               'Shows a notice when a newer version is available.',
@@ -1583,9 +1513,7 @@ class _UpdatesSettings extends ConsumerWidget {
           Row(
             children: [
               FilledButton.tonal(
-                onPressed: update.busy
-                    ? null
-                    : () => controller.check(),
+                onPressed: update.busy ? null : () => controller.check(),
                 child: Text(
                   update.phase == UpdatePhase.checking
                       ? 'Checking…'
@@ -1650,7 +1578,8 @@ class _AboutSettings extends ConsumerWidget {
         children: [
           const SectionHeader('About'),
           const SizedBox(height: MoonlightSpacing.sm),
-          const KeyValueRow('Application', 'Moonlight Studio ${AppVersion.current}'),
+          const KeyValueRow(
+              'Application', 'Moonlight Studio ${AppVersion.current}'),
           KeyValueRow('Platform', Platform.operatingSystem),
           KeyValueRow(
             'Settings file',

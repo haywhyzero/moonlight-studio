@@ -31,6 +31,8 @@ EngineRegistry buildEngineRegistry() {
   registry.registerAvatarEngine(LivePortraitEngine());
   registry.registerAvatarEngine(InSwapperEngine());
   registry.registerAvatarEngine(JoyAiAvatarEngine());
+  // Instant Mirror: same protocol/transport, mirror mode forced.
+  registry.registerAvatarEngine(JoyAiAvatarEngine(mirror: true));
 
   registry.registerLipSyncEngine(MockLipSyncEngine());
   registry.registerLipSyncEngine(MuseTalkEngine());

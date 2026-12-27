@@ -196,6 +196,71 @@ const List<PromptPreset> kPromptPresets = [
   ),
 ];
 
+/// Style presets for the Instant Mirror engine (StreamDiffusionV2).
+///
+/// The mirror checkpoint ignores `ref_image` and restyles the whole
+/// frame, so these are pure style/scene prompts: no identity wording,
+/// no background-preservation phrasing and no reference-aware entries.
+/// Verbatim from docs/mirror-integration.md §5.3.
+const List<PromptPreset> kMirrorPromptPresets = [
+  PromptPreset(
+    'mirror-oil-painting',
+    'Oil painting',
+    'Turn the whole scene into a rich oil painting: expressive visible '
+        'brushstrokes, thick impasto texture, warm golden palette, soft '
+        'blended edges, classic fine-art portrait style.',
+  ),
+  PromptPreset(
+    'mirror-anime',
+    'Anime',
+    'Transform the entire scene into vibrant 2D anime: clean cel-shaded '
+        'colors, crisp ink outlines, expressive eyes, bright saturated '
+        'palette, soft bloom, stylized anime background.',
+  ),
+  PromptPreset(
+    'mirror-cyberpunk',
+    'Cyberpunk',
+    'Restyle the scene as cyberpunk neon noir: dark rain-slick streets, '
+        'magenta and cyan neon glow, holographic signs, moody high contrast, '
+        'cinematic sci-fi atmosphere.',
+  ),
+  PromptPreset(
+    'mirror-watercolor',
+    'Watercolor',
+    'Render the entire image as a loose watercolor painting: soft '
+        'translucent washes, delicate ink outlines, visible paper texture, '
+        'pastel palette, gentle bleeding edges.',
+  ),
+  PromptPreset(
+    'mirror-comic-book',
+    'Comic book',
+    'Transform the scene into a bold comic book panel: thick black ink '
+        'outlines, halftone dot shading, saturated primary colors, dramatic '
+        'graphic-novel style.',
+  ),
+  PromptPreset(
+    'mirror-fantasy',
+    'Fantasy',
+    'Turn the scene into a high-fantasy world: ornate medieval clothing '
+        'and armor, glowing magic particles, enchanted forest light, '
+        'painterly cinematic atmosphere.',
+  ),
+  PromptPreset(
+    'mirror-claymation',
+    'Claymation',
+    'Restyle everything as a handmade claymation stop-motion film: soft '
+        'sculpted clay figures, fingerprints in the clay, tiny miniature set, '
+        'warm studio lighting, playful handmade look.',
+  ),
+  PromptPreset(
+    'mirror-retro-vhs',
+    'Retro VHS',
+    'Make the whole scene look like a 1980s VHS recording: soft '
+        'scanlines, chromatic aberration, muted washed colors, analog video '
+        'noise, nostalgic retro camcorder look.',
+  ),
+];
+
 PromptPreset? promptPresetById(String id) {
   for (final preset in kPromptPresets) {
     if (preset.id == id) return preset;

@@ -71,7 +71,9 @@ class JoyAiConfig {
         promptEnhancement: settings.promptEnhancement,
         maxInFlightFrames: settings.maxInFlightFrames,
         mockMode: settings.mockMode,
-        useMirror: settings.useMirror,
+        // Mirror mode is an engine choice (instant_mirror), not a cloud
+        // setting; JoyAiConfig.fromCloudSettings is always JoyAI.
+        useMirror: false,
       );
 
   factory JoyAiConfig.fromEngineSettings(Map<String, dynamic> values) =>
