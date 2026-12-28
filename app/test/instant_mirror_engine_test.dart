@@ -7,8 +7,7 @@ import 'package:moonlight_studio/engines/avatar/joyai/joyai_avatar_engine.dart';
 
 void main() {
   group('Instant Mirror engine identity', () {
-    test('registers as instant_mirror with the JoyAI class in mirror mode',
-        () {
+    test('registers as instant_mirror with the JoyAI class in mirror mode', () {
       final joyai = JoyAiAvatarEngine();
       final mirror = JoyAiAvatarEngine(mirror: true);
       expect(joyai.id, 'joyai_cloud');
@@ -25,10 +24,9 @@ void main() {
       expect(mirror.capabilities.supportsIdentitySwap, isFalse);
     });
 
-    test('initialize forces the mirror contract over stale settings',
-        () async {
+    test('initialize forces the mirror contract over stale settings', () async {
       final mirror = JoyAiAvatarEngine(mirror: true);
-      await mirror.initialize(EngineConfig(const {
+      await mirror.initialize(const EngineConfig({
         'serverUrl': 'https://example.test',
         'useMirror': false,
         'detectionMode': 'near',
@@ -49,13 +47,13 @@ void main() {
 
   group('settings mapping', () {
     test('both cloud engines get their own prompt and mirror settings', () {
-      final settings = AppSettings(
-        cloud: const CloudSettings(
-          serverUrl: 'https://example.test',
-          prompt: 'joyai prompt',
-          mirrorPrompt: 'mirror prompt',
-        ),
-      );
+      final settings = AppSettings.fromJson({
+        'cloud': {
+          'serverUrl': 'https://example.test',
+          'prompt': 'joyai prompt',
+          'mirrorPrompt': 'mirror prompt',
+        },
+      });
       final config = pipelineConfigFromSettings(
         PipelineConfig.developmentDefault(),
         settings,
@@ -88,10 +86,10 @@ void main() {
     });
 
     test('toJson no longer writes useMirror', () {
-      final settings = AppSettings(
-        video: const VideoSettings(avatarEngineId: 'instant_mirror'),
-        cloud: const CloudSettings(mirrorPrompt: 'oil painting'),
-      );
+      final settings = AppSettings.fromJson({
+        'video': {'avatarEngineId': 'instant_mirror'},
+        'cloud': {'mirrorPrompt': 'oil painting'},
+      });
       final json = settings.toJson();
       final cloud = json['cloud'] as Map<String, dynamic>;
       expect(cloud.containsKey('useMirror'), isFalse);

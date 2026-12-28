@@ -234,7 +234,7 @@ class StudioController extends StateNotifier<StudioSnapshot> {
       _fail('Avatar engine "${config.avatarEngineId}" is not registered.');
       return;
     }
-    final isCloud = engine.id == JoyAiAvatarEngine.engineId;
+    final isCloud = isCloudAvatarEngine(engine.id);
     final cloudConfig = _ref.read(joyaiConfigProvider);
     if (isCloud && !cloudConfig.mockMode) {
       if (!cloudConfig.isConfigured) {
